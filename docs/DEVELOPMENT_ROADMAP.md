@@ -1,0 +1,39 @@
+# RecoveryGate — 16-Week Development Roadmap
+
+**Document:** `docs/DEVELOPMENT_ROADMAP.md`  
+**Team:** Two undergraduate cybersecurity students (16 weeks, full core + all 5 adversarial extensions)
+
+---
+
+## 1. Team Responsibility Split
+
+- **Student 1 — Infrastructure & Recovery Engineering:** Docker/kind clusters, Calico/Cilium CNI, MinIO, Velero integration (`RecoveryProvider`), Gitea & WordPress target workloads, RQ recovery orchestration worker, DB/functional validation, PVC forensic Job runner, RTO/RPO telemetry.
+- **Student 2 — Security & Platform Engineering:** FastAPI backend, PostgreSQL + Alembic migrations, Recovery Contract engine + Ed25519 attestation, NetworkX dependency & blast-radius engine, Trivy/Cosign/RBAC/Secret HMAC/network probe logic, evidence signing, React + TypeScript UI, CI/CD.
+- **Jointly Owned:** Architecture & threat model reviews, API contract alignment, end-to-end integration tests, 18-scenario experimental evaluation, thesis/report delivery.
+
+---
+
+## 2. Phase-by-Phase Schedule & Live Status
+
+| Phase | Weeks | Deliverables | Current Status |
+|---|---|---|---|
+| **1. Understand** | 1 | Read specification & adversarial addendum; establish `AGENTS.md` | ✅ Done |
+| **2. Design** | 1–2 | Complete `PRD.md`, `ARCHITECTURE.md`, `THREAT_MODEL.md`, `RECOVERY_CONTRACT.md`, `EXPERIMENTAL_METHODOLOGY.md`, `API_DESIGN.md`, `DEVELOPMENT_ROADMAP.md` | ✅ Done |
+| **3. Foundation** | 2 | Git + GitHub CI, `docker-compose.yml`, backend FastAPI + Alembic skeleton, frontend React + TypeScript skeleton, lint/typecheck/tests passing | 🔄 In Progress |
+| **4. Recovery PoC Gate** | 3–4 | Local `kind` source + recovery clusters, MinIO, Velero (with node-agent FS backup), deploy Gitea + PostgreSQL, create users/repos, backup & restore, verify `git clone`, record timings | 🔲 Pending (Next Gate) |
+| **5. Backend Core** | 5–6 | 19-table SQLAlchemy models + Alembic migrations, JWT auth/RBAC, Applications API, Contract engine (YAML/Pydantic/JSON Schema + version history), NetworkX dependency graph, Velero recovery-point inventory | 🔲 Pending |
+| **6. Recovery Worker** | 7–8 | RQ worker, `VeleroProvider`, idempotency, per-cluster concurrency locks, bounded retries, timeouts, step tracking, namespace cleanup | 🔲 Pending |
+| **7. Core Validators & Evidence** | 9–10 | Infrastructure, PostgreSQL/MariaDB integrity, Gitea & WordPress functional workflows, Trivy/Cosign/RBAC/SecurityContext checks, RTO/RPO, `ACCEPT/REJECT/MANUAL_REVIEW` engine, JSON+HTML reports, Ed25519 signing | 🔲 Pending |
+| **8. Adversarial Extensions (Part X)** | 11–12 | Priority 1: Contract attestation + anti-replay nonces + PVC Merkle forensics Job.<br>Priority 2: Secret HMAC lineage + TLS checks + Calico/Cilium active containment probes with positive controls.<br>Priority 3: Dual-layer blast-radius graph, compromise-window tainting, quarantine-first planning | 🔲 Pending |
+| **9. Incident Workspace & Full UI** | 11–12 | All 10 enterprise React pages connected strictly to live backend APIs (no mock metrics) | 🔲 Pending |
+| **10. Experimental Evaluation** | 13–14 | Automated execution of all 18 scenarios × ≥5 runs across Baselines A, B, C + ablation studies; raw outputs & statistical reports | 🔲 Pending |
+| **11. Audit, Hardening & Delivery** | 15–16 | Security audit, Playwright E2E, clean-machine setup verification, complete docs, final demo & thesis | 🔲 Pending |
+
+---
+
+## 3. Hard Quality Gates
+
+1. **Gate 1 (End of Phase 3):** Backend (`ruff`, `mypy --strict`, `bandit`, `pytest`) and Frontend (`tsc`, `eslint`, `vite build`) pass cleanly; Docker Compose core services (`postgres`, `redis`, `minio`) verified.
+2. **Gate 2 (End of Phase 4 — Week 4):** Reproducible Gitea backup → restore → `git clone` verified on local Kubernetes clusters before any dashboard feature UI is built.
+3. **Gate 3 (End of Phase 8):** Every validator and adversarial extension passes unit + integration tests in the disposable `kind` lab with explicit `PASS`/`FAIL`/`UNKNOWN`/`ERROR` handling.
+4. **Gate 4 (End of Phase 11):** Clean environment setup test passes from `README.md` with zero fabricated metrics.

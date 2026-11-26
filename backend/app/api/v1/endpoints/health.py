@@ -5,5 +5,5 @@ router = APIRouter()
 
 
 @router.get("", summary="API health check")
-async def api_health() -> dict:
+async def api_health() -> dict[str, str]:
     return {"status": "ok"}

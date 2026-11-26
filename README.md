@@ -224,14 +224,15 @@ It **is** a contract-driven recovery readiness, planning and assurance layer tha
 | Phase | Status |
 |---|---|
 | Repository + specification | ✅ Done |
-| Project scaffold | ✅ Done |
-| Infrastructure proof of concept | 🔲 Not started |
+| Design documentation (`PRD`, `ARCHITECTURE`, `THREAT_MODEL`, `RECOVERY_CONTRACT`, `EXPERIMENTAL_METHODOLOGY`, `API_DESIGN`, `DEVELOPMENT_ROADMAP`) | ✅ Done |
+| Foundation scaffold (FastAPI + Alembic + React/TS + CI checks) | ✅ Verified (Docker runtime & K8s cluster PoC pending) |
+| Infrastructure proof of concept (kind + MinIO + Velero + Gitea) | 🔲 Next gate |
 | Backend core | 🔲 Not started |
 | Recovery worker | 🔲 Not started |
 | Validation engine | 🔲 Not started |
-| Frontend | 🔲 Not started |
-| Adversarial extensions | 🔲 Not started |
-| Experiments | 🔲 Not started |
+| Frontend operational pages | 🔲 Scaffold shell only |
+| Adversarial extensions (Part X) | 🔲 Not started |
+| Experiments (18 scenarios) | 🔲 Not started |
 
 ---
 

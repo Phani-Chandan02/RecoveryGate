@@ -1,11 +1,12 @@
-# Velero installation script for local development
-# Prerequisites: kubectl configured for source cluster, MinIO running.
-# Run from the repository root.
-
 #!/bin/bash
+# Velero installation script for local development
+# Prerequisites: kubectl configured for target cluster, MinIO reachable from cluster pods.
+# Run from the repository root.
 set -euo pipefail
 
-MINIO_ENDPOINT="${MINIO_ENDPOINT:-http://localhost:9000}"
+# Inside a kind container on Docker Desktop, host.docker.internal:9000 reaches host MinIO,
+# or attach MinIO to the kind Docker network and use http://recoverygate-minio:9000.
+MINIO_ENDPOINT="${MINIO_ENDPOINT:-http://host.docker.internal:9000}"
 MINIO_ACCESS_KEY="${MINIO_ACCESS_KEY:-minio_admin}"
 MINIO_SECRET_KEY="${MINIO_SECRET_KEY:-changeme}"
 VELERO_BUCKET="${MINIO_BUCKET:-velero}"
@@ -15,8 +16,10 @@ echo "=== Installing Velero ==="
 echo "MinIO endpoint: $MINIO_ENDPOINT"
 echo "Bucket: $VELERO_BUCKET"
 
-# Create credentials file (temporary — do not commit)
-cat > /tmp/credentials-velero <<EOF
+CREDS_FILE=$(mktemp)
+trap 'rm -f "$CREDS_FILE"' EXIT
+
+cat > "$CREDS_FILE" <<EOF
 [default]
 aws_access_key_id = ${MINIO_ACCESS_KEY}
 aws_secret_access_key = ${MINIO_SECRET_KEY}
@@ -26,19 +29,17 @@ velero install \
   --provider aws \
   --plugins velero/velero-plugin-for-aws:v1.9.0 \
   --bucket "$VELERO_BUCKET" \
-  --secret-file /tmp/credentials-velero \
+  --secret-file "$CREDS_FILE" \
   --backup-location-config \
     region=minio,s3ForcePathStyle=true,s3Url="$MINIO_ENDPOINT" \
-  --snapshot-location-config \
-    region=minio \
   --namespace "$VELERO_NAMESPACE" \
-  --use-volume-snapshots=false
+  --use-volume-snapshots=false \
+  --use-node-agent \
+  --default-volumes-to-fs-backup
 
-echo "=== Waiting for Velero to be ready ==="
-kubectl rollout status deployment/velero -n "$VELERO_NAMESPACE" --timeout=120s
+echo "=== Waiting for Velero and Node Agent to be ready ==="
+kubectl rollout status deployment/velero -n "$VELERO_NAMESPACE" --timeout=180s
+kubectl rollout status daemonset/node-agent -n "$VELERO_NAMESPACE" --timeout=180s
 
 echo "=== Velero installation complete ==="
 velero backup-location get
-
-# Clean up credentials file
-rm -f /tmp/credentials-velero

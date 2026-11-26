@@ -1,11 +1,13 @@
 """Structured logging configuration."""
 import logging
+
 import structlog
+from structlog.typing import Processor
 
 
 def configure_logging(env: str = "development") -> None:
     """Configure structlog for structured JSON logging."""
-    processors = [
+    processors: list[Processor] = [
         structlog.contextvars.merge_contextvars,
         structlog.stdlib.add_log_level,
         structlog.stdlib.add_logger_name,

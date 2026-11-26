@@ -1,4 +1,4 @@
-"""RecoveryGate backend Dockerfile (development)."""
+# RecoveryGate backend Dockerfile (development).
 FROM python:3.11-slim
 
 WORKDIR /app

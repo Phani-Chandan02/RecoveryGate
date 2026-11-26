@@ -1,16 +1,19 @@
 [tool.ruff]
 target-version = "py311"
 line-length = 100
+
+[tool.ruff.lint]
 select = ["E", "F", "I", "N", "W", "UP", "B", "S", "A"]
 ignore = ["S101"]  # allow assert in tests
 
-[tool.ruff.per-file-ignores]
+[tool.ruff.lint.per-file-ignores]
 "tests/*" = ["S", "B"]
 
 [tool.mypy]
 python_version = "3.11"
 strict = true
 ignore_missing_imports = true
+exclude = ["migrations/"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
