@@ -1,0 +1,22 @@
+"""Top-level API v1 router."""
+from fastapi import APIRouter
+
+from app.api.v1.endpoints import (
+    applications,
+    contracts,
+    drills,
+    health,
+    incidents,
+    recovery_points,
+    reports,
+)
+
+api_router = APIRouter()
+
+api_router.include_router(health.router, prefix="/health", tags=["Health"])
+api_router.include_router(applications.router, prefix="/applications", tags=["Applications"])
+api_router.include_router(contracts.router, prefix="/contracts", tags=["Recovery Contracts"])
+api_router.include_router(recovery_points.router, prefix="/recovery-points", tags=["Recovery Points"])
+api_router.include_router(drills.router, prefix="/drills", tags=["Recovery Drills"])
+api_router.include_router(incidents.router, prefix="/incidents", tags=["Incidents"])
+api_router.include_router(reports.router, prefix="/reports", tags=["Evidence Reports"])

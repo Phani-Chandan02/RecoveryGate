@@ -1,0 +1,91 @@
+# Gitea Recovery Contract — Example v1.0
+# This is an example contract. Validate with the RecoveryGate contract engine
+# before use in a recovery drill.
+
+contract_version: "1.0"
+
+application:
+  name: "gitea-platform"
+  description: "Gitea Git hosting with PostgreSQL backend"
+  criticality: "high"
+
+recovery_objectives:
+  rto_seconds: 900      # 15 minutes
+  rpo_seconds: 300      # 5 minutes
+
+components:
+  - name: "postgres"
+    type: "database"
+    criticality: "critical"
+    namespace: "gitea"
+    image_reference: "postgres:16-alpine"
+
+  - name: "gitea"
+    type: "application"
+    criticality: "high"
+    namespace: "gitea"
+    image_reference: "gitea/gitea:1.21"
+    depends_on:
+      - "postgres"
+
+storage:
+  required:
+    - name: "gitea-data"
+      namespace: "gitea"
+      required: true
+    - name: "postgres-data"
+      namespace: "gitea"
+      required: true
+
+functional_checks:
+  - id: "login"
+    type: "http_workflow"
+    description: "Gitea user login via API"
+    required: true
+
+  - id: "repository_access"
+    type: "repository_validation"
+    description: "List user repositories via Gitea API"
+    required: true
+
+  - id: "repository_clone"
+    type: "git_operation"
+    description: "Clone a known test repository"
+    required: true
+
+data_integrity:
+  database_checks: true
+  repository_integrity: true
+  expected_min_repositories: 1
+
+security:
+  approved_image_required: true
+  enforce_non_root: true
+  require_network_policy: true
+  trivy_scan: true
+  cosign_verify: false   # Set to true when image signing is configured
+
+evidence:
+  capture_restore_duration: true
+  capture_recovery_point: true
+  generate_signed_report: true
+
+# Advanced extensions (Add-On 1: PVC forensics)
+pvc_forensics:
+  enabled: false   # Enable after baseline is established
+
+# Advanced extensions (Add-On 2: Contract attestation)
+contract_attestation:
+  signature_required: false   # Enable after signing key is configured
+
+# Advanced extensions (Add-On 3: Network containment)
+network_containment:
+  enabled: false   # Enable after Calico/Cilium is configured
+
+# Advanced extensions (Add-On 4: Secret lineage)
+secret_lineage:
+  enabled: false   # Enable after HMAC key is configured
+
+# Advanced extensions (Add-On 5: Blast radius)
+blast_radius:
+  enabled: false   # Enable after dependency graph is populated

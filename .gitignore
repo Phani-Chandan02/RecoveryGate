@@ -1,0 +1,80 @@
+# ============================================================
+# RecoveryGate — .gitignore
+# ============================================================
+
+# --- Secrets and credentials (NEVER commit these) ---
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p8
+kubeconfig
+kubeconfig.*
+*kubeconfig*
+credentials-velero
+*.crt
+signing_key*
+hmac_key*
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+dist/
+*.egg-info/
+.eggs/
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+htmlcov/
+.coverage
+.coverage.*
+coverage.xml
+*.cover
+
+# --- Node / Frontend ---
+node_modules/
+frontend/dist/
+frontend/.vite/
+frontend/build/
+*.tsbuildinfo
+.npm
+
+# --- IDE ---
+.vscode/settings.json
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+
+# --- Docker ---
+docker-compose.override.yml
+
+# --- Experiment raw results (large files) ---
+experiments/results/*.json
+experiments/results/*.csv
+experiments/reports/*.html
+experiments/reports/*.pdf
+
+# --- Logs ---
+*.log
+logs/
+
+# --- Kubernetes sensitive ---
+*.kubeconfig
+secrets/
+
+# --- MinIO data (local dev only) ---
+minio-data/
+velero-data/
+
+# --- kind cluster configs with tokens ---
+kind-*.yaml

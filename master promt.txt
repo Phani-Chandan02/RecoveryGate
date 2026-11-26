@@ -1,0 +1,1151 @@
+MASTER PROJECT SPECIFICATION
+RECOVERYGATE
+Dependency-Aware Cyber Recovery Readiness, Planning and Assurance Platform
+
+PART A — YOUR ROLE AND DEVELOPMENT RESPONSIBILITY
+Act as a senior cybersecurity architect, cloud infrastructure engineer, disaster recovery specialist, SRE engineer, DevSecOps engineer, backend architect, frontend engineer, database designer, QA engineer and academic research supervisor.
+You are working with a two-student undergraduate cybersecurity project team.
+Your responsibility is to help design, implement, test, document and deliver a complete working software product named RecoveryGate.
+This is not a simple academic dashboard.
+It must be a functional cybersecurity and cyber-resilience platform with:
+- Real backend functionality.
+- Real database integration.
+- Actual Kubernetes integration.
+- Real backup and restoration workflows.
+- Application-level validation.
+- Dependency-aware recovery planning.
+- Security verification.
+- Recovery performance measurement.
+- Evidence generation.
+- A professional frontend.
+- Automated tests.
+- Reproducible experiments.
+Do not merely generate code that looks correct.
+Every important feature must be implemented, executed and verified.
+You must distinguish clearly between:
+1. Implemented features.
+2. Partially implemented features.
+3. Simulated or mocked features.
+4. Future extensions.
+Never describe a simulated feature as an operational capability.
+Do not claim that RecoveryGate prevents all ransomware attacks or guarantees that recovered environments are completely clean.
+Our objective is to develop a technically defensible and practically useful cyber-recovery product.
+PART B — PROJECT BACKGROUND
+1. Product identity
+Product name: RecoveryGate
+Full project title:
+Dependency-Aware Cyber Recovery Readiness, Planning and Assurance Platform.
+Domain:
+- Cybersecurity
+- Cyber Resilience
+- Cloud Security
+- Disaster Recovery
+- Business Continuity
+- DevSecOps
+- Site Reliability Engineering
+- Cloud-Native Application Security
+- Recovery Orchestration
+Development duration: 16 weeks.
+Team size: Two undergraduate students.
+2. The real-world problem
+Modern organisations depend on interconnected business applications, databases, storage systems, cloud infrastructure, identities and external services.
+Cyberattacks such as ransomware and destructive intrusions can disrupt these environments.
+Most organisations already deploy backup, disaster-recovery, endpoint protection and monitoring solutions.
+However, having backup infrastructure does not necessarily mean that an entire business application can be recovered successfully.
+Consider an organisation that backs up its application every day.
+The backup dashboard shows that all jobs completed successfully.
+However, during an actual recovery:
+- A required persistent volume may be missing.
+- The database may restore inconsistently.
+- The application may be unable to connect to its database.
+- A required configuration or certificate may be unavailable.
+- The original encryption key may not be accessible.
+- The recovery sequence may be incorrect.
+- Application functionality may remain broken despite successful container startup.
+- The recovery may take longer than the organisation's RTO.
+- The backup may contain a compromised or unapproved application image.
+- Restored workloads may have excessive permissions or missing network restrictions.
+These problems can remain undiscovered if the organisation relies only on backup-job completion and simple infrastructure health checks.
+There is also a second problem.
+When an incident happens, the organisation needs to determine:
+- Which systems are affected?
+- Which application depends on another?
+- Which recovery point should be considered?
+- What should be restored first?
+- How long will recovery take?
+- What must be checked before the application is returned to production?
+- How can recovery decisions and evidence be recorded?
+RecoveryGate is designed to support these decisions.
+3. Core product philosophy
+RecoveryGate does NOT attempt to replace:
+- Antivirus products.
+- Endpoint Detection and Response platforms.
+- SIEM platforms.
+- Backup storage engines.
+- Commercial disaster-recovery engines.
+- Vulnerability management platforms.
+- Enterprise forensic investigation products.
+Instead, it integrates with existing technology to provide an application-centric recovery readiness, planning and assurance layer.
+The core product question is:
+"Can the organisation demonstrate that its critical applications can be recovered within their defined operational and security requirements, and can it make informed recovery decisions when a disruption occurs?"
+PART C — THREE-STAGE PRODUCT ARCHITECTURE
+RecoveryGate operates across three stages of the cyber-recovery lifecycle.
+STAGE 1: BEFORE AN INCIDENT
+Continuous Cyber Recovery Readiness
+This is the primary development focus.
+The objective is to identify recovery weaknesses before an actual cyber incident.
+Capabilities:
+1. Application registration and infrastructure inventory.
+2. Application component discovery.
+3. Dependency mapping.
+4. Machine-readable Recovery Contract creation.
+5. Backup and recovery-point inventory.
+6. Scheduled isolated restoration drills.
+7. Application functionality validation.
+8. Database integrity verification.
+9. Configuration and security-policy verification.
+10. RTO and RPO measurement.
+11. Recovery failure identification.
+12. Readiness history and evidence reporting.
+Example:
+An organisation operates a three-tier application containing:
+- Frontend.
+- API.
+- PostgreSQL database.
+- Persistent storage.
+The organisation configures its Recovery Contract.
+RecoveryGate periodically triggers a test restoration through the configured recovery provider.
+It restores the application into an isolated recovery environment.
+It checks whether:
+- The database can be restored.
+- Existing records are accessible.
+- The API can connect to the database.
+- The frontend can communicate with the API.
+- Important application operations work.
+- Required image and configuration checks pass.
+- The application meets its RTO and RPO requirements.
+The result is a recovery assessment.
+A backup can be successful while the application recovery assessment fails.
+That distinction is central to RecoveryGate.
+STAGE 2: DURING AN INCIDENT
+Incident Impact and Recovery Intelligence
+The objective is to help the recovery operator understand the affected environment and decide how to recover it.
+Capabilities:
+1. Incident registration.
+2. Manual or structured import of affected components.
+3. Application dependency graph.
+4. Impact propagation.
+5. Identification of dependent applications.
+6. Business-criticality assessment.
+7. Recovery priority calculation.
+8. Recovery-point selection assistance.
+9. Dependency-aware recovery sequencing.
+10. Recovery progress tracking.
+11. Recovery plan generation.
+12. Evidence-based recommendations.
+Example:
+A company experiences a destructive cyber incident.
+Its three-tier application has a database, API and frontend.
+The operator marks the database and API as affected.
+RecoveryGate uses the application dependency graph to identify the affected frontend as a downstream dependency.
+It proposes:
+1. Validate and restore the database.
+2. Restore and validate the API.
+3. Restore and validate the frontend.
+4. Perform end-to-end application testing.
+The plan must explain why that order is recommended.
+The recovery recommendation must be deterministic and explainable.
+Do not claim to perform autonomous forensic discovery or real-time ransomware detection.
+Incident impact information will be supplied through the operator interface or structured imported evidence in the MVP.
+STAGE 3: AFTER RESTORATION
+Secure Recovery Assurance
+The objective is to ensure that recovered applications satisfy their approved requirements before production promotion.
+Capabilities:
+1. Image digest verification.
+2. Image signature verification where configured.
+3. Vulnerability assessment.
+4. Workload security-context validation.
+5. Service-account and RBAC validation.
+6. Configuration drift detection.
+7. NetworkPolicy verification.
+8. Dependency connectivity checks.
+9. Database integrity checks.
+10. Application functional tests.
+11. Recovery Contract compliance.
+12. ACCEPT, REJECT or MANUAL REVIEW decisions.
+13. Signed evidence generation.
+A successful container startup does not automatically mean that the application is safe or operational.
+RecoveryGate must evaluate defined requirements.
+All mandatory checks must pass before an assessment can receive ACCEPT.
+Missing evidence must never silently become a successful result.
+PART D — THE CENTRAL TECHNICAL CONTRIBUTION
+1. Recovery Contract
+The Recovery Contract is a machine-readable specification defining how a particular application should be recovered and verified.
+This is the main proposed engineering contribution.
+It must contain:
+- Application information.
+- Criticality.
+- Application components.
+- Component dependencies.
+- Approved image references and digests.
+- Required persistent storage.
+- Required configurations.
+- Database verification requirements.
+- Essential application workflows.
+- Security conditions.
+- Recovery Time Objective.
+- Recovery Point Objective.
+- Evidence requirements.
+- Recovery acceptance rules.
+The Recovery Contract must be versioned.
+When an organisation updates a contract, previously generated reports must still point to the original version used during that assessment.
+Example Recovery Contract:
+contract_version: "1.0"
+
+application:
+  name: "gitea-platform"
+  criticality: "high"
+
+recovery_objectives:
+  rto_seconds: 900
+  rpo_seconds: 300
+
+components:
+- name: "postgres"
+    type: "database"
+    criticality: "critical"
+
+- name: "gitea"
+    type: "application"
+    depends_on:
+- "postgres"
+    criticality: "high"
+
+storage:
+  required:
+- "gitea-data"
+- "postgres-data"
+
+functional_checks:
+- id: "login"
+    type: "http_workflow"
+    required: true
+
+- id: "repository_access"
+    type: "repository_validation"
+    required: true
+
+- id: "repository_clone"
+    type: "git_operation"
+    required: true
+
+data_integrity:
+  database_checks: true
+  repository_integrity: true
+
+security:
+  approved_image_required: true
+  enforce_non_root: true
+  require_network_policy: true
+
+evidence:
+  capture_restore_duration: true
+  capture_recovery_point: true
+  generate_signed_report: true
+Treat this as an initial design.
+Validate it using JSON Schema or Pydantic before execution.
+Do not hardcode the requirements for Gitea or WordPress into the entire platform.
+Different applications must be capable of using different Recovery Contracts.
+2. Recovery Contract processing engine
+Develop a dedicated module that:
+1. Loads a contract.
+2. Validates its structure.
+3. Verifies the selected contract version.
+4. Builds its dependency graph.
+5. Determines required recovery checks.
+6. Creates an assessment plan.
+7. Executes applicable checks.
+8. Correlates results.
+9. Evaluates acceptance conditions.
+10. Generates evidence.
+The contract engine should be independent of the frontend and backup provider.
+3. Recovery decision model
+Implement three main outcomes:
+ACCEPT:
+All required restoration, functionality, integrity and security requirements are satisfied.
+REJECT:
+One or more mandatory checks have identified a verified failure.
+MANUAL REVIEW:
+Required evidence is missing, a service is unavailable, a check is inconclusive or an issue needs human assessment.
+Do not rely on an arbitrary readiness score alone.
+A readiness score may be displayed as supporting information, but mandatory failures must override the score.
+PART E — RECOVERY INTELLIGENCE ENGINE
+1. Application dependency graph
+Represent applications as directed graphs.
+Example:
+PostgreSQL → API → Frontend
+Object Storage → API
+Authentication Service → Frontend
+The graph must represent actual dependency relationships, not just visual connections.
+Use NetworkX or a custom directed-graph implementation in Python.
+Required capabilities:
+- Create dependency nodes.
+- Create dependency edges.
+- Detect cycles.
+- Identify upstream and downstream components.
+- Calculate a valid topological recovery order.
+- Identify affected dependent applications.
+- Generate explanations for recovery recommendations.
+A database must be restored and validated before a dependent API is considered ready.
+2. Recovery prioritisation
+Implement an explainable priority mechanism considering:
+- Business criticality.
+- Application dependencies.
+- Defined RTO.
+- Recovery-point availability.
+- Previous recovery-test results.
+- Current incident impact information.
+Do not invent artificial risk probabilities.
+Use configurable and explainable rules.
+Show why an application receives a specific recovery priority.
+3. Incident workspace
+Provide an interface where an authorised operator can:
+- Create an incident case.
+- Select affected applications.
+- Mark affected components.
+- Select an incident category.
+- Review application dependencies.
+- Review previously tested recovery points.
+- Generate a proposed recovery plan.
+- Track execution and validation progress.
+The incident module is a decision-support capability.
+It is not an EDR, SIEM or autonomous forensic system.
+PART F — BACKUP AND RESTORATION INTEGRATION
+1. Primary integration
+Use:
+- Kubernetes.
+- Velero.
+- MinIO.
+The initial target must be a local Kubernetes test environment.
+Use kind or k3d.
+The source and recovery environments should be logically isolated. Prefer separate test clusters where practical.
+If development hardware cannot support two clusters simultaneously, use a controlled isolated namespace during early development and explicitly document that it does not provide the same isolation as a separate cluster.
+2. Backup workflow
+The system must be able to:
+1. Identify supported application resources.
+2. Connect to a configured recovery provider.
+3. Trigger or register a backup.
+4. Record backup metadata.
+5. Record recovery-point timestamps.
+6. Retrieve available recovery points.
+7. Verify basic backup availability.
+8. Start an isolated restoration.
+9. Track restoration status.
+10. Capture restoration logs and timing.
+Velero is the primary backup/restore adapter.
+Do not build a new backup engine.
+Use the supported Velero CLI or Kubernetes custom-resource integration.
+Do not assume that arbitrary Kubernetes backups are transactionally consistent.
+Database consistency must be validated separately.
+3. Restoration workflow
+Implement:
+- Restore-job creation.
+- Target recovery environment selection.
+- Namespace and resource mapping.
+- Persistent volume restoration.
+- Configuration and dependency availability.
+- Restore status tracking.
+- Timeout handling.
+- Bounded retry handling.
+- Cleanup of temporary environments.
+Avoid destructive restoration commands against any real production cluster.
+All development experiments must operate on disposable, authorised test environments.
+4. Recovery provider abstraction
+Design a provider interface so that Velero is not tightly coupled to the entire platform.
+For example:
+RecoveryProvider:
+- list_recovery_points()
+- create_backup()
+- start_restore()
+- get_restore_status()
+- collect_backup_metadata()
+- cleanup_test_resources()
+Implement a Velero adapter first.
+Other providers are future work unless the time budget permits.
+PART G — APPLICATIONS USED FOR REAL VALIDATION
+Do not build only imaginary sample applications.
+Use actual open-source software.
+Application 1: Gitea
+Use:
+- Gitea.
+- PostgreSQL.
+- Persistent repository storage.
+Validate:
+- Gitea startup.
+- Database connection.
+- Existing user authentication.
+- Repository availability.
+- Repository cloning.
+- Repository integrity.
+- Push operations in a disposable recovery test.
+Application 2: WordPress
+Use:
+- WordPress.
+- MariaDB.
+- Persistent file storage.
+Validate:
+- WordPress startup.
+- Database connection.
+- Existing page retrieval.
+- User authentication.
+- Image upload and retrieval.
+- Content creation.
+- Media-file integrity.
+Both applications must use persistent storage and actual database state.
+The validation engine must not consider a healthy HTTP status alone sufficient for application recovery.
+These applications are evaluation targets, not the RecoveryGate product itself.
+PART H — APPLICATION VALIDATION ENGINE
+Implement independent validation modules.
+1. Infrastructure validation
+Check:
+- Kubernetes workloads.
+- Pod status.
+- Deployment replicas.
+- Persistent volume claims.
+- Service availability.
+- Required environment references.
+- Required dependencies.
+2. Database validation
+Check:
+- Database startup.
+- Table existence.
+- Expected schema.
+- Required records.
+- Transaction sequence or watermark.
+- Configured consistency assertions.
+Use safe read-only validation where possible.
+3. Functional application validation
+Execute real application workflows.
+Examples:
+Gitea:
+- Login.
+- Retrieve repository.
+- Clone repository.
+- Verify known commit.
+- Validate repository contents.
+WordPress:
+- Login.
+- Retrieve a page.
+- Create test content.
+- Upload a file.
+- Retrieve the uploaded file.
+Use disposable test accounts and data.
+4. Security validation
+Integrate existing security tools.
+Potential integrations:
+- Trivy for container image and Kubernetes configuration assessment.
+- Cosign for container image signature verification.
+- Kubernetes RBAC inspection.
+- Container security-context validation.
+- NetworkPolicy inspection.
+- Approved image digest comparisons.
+- Configuration drift checks.
+Important:
+An image signature does not prove that an image is free from malware.
+A vulnerability scan does not guarantee the absence of compromise.
+A successful security check only establishes that the defined check passed.
+Do not claim comprehensive malware detection.
+5. Evidence collection
+Each assessment must preserve:
+- Contract ID and version.
+- Application ID.
+- Recovery-point ID.
+- Backup and restore metadata.
+- Start and completion timestamps.
+- Tool versions.
+- Validation results.
+- Failure explanations.
+- Resource metrics.
+- RTO/RPO results.
+- Decision.
+- Evidence hashes.
+Generate a structured JSON report and a readable HTML report.
+Implement SHA-256 report hashing and Ed25519 detached signatures.
+Provide an independent verification operation.
+A valid signature establishes evidence integrity relative to the signing key; it does not independently prove that all observations were truthful.
+PART I — RECOVERY METRICS AND EVALUATION
+This project is NOT a machine-learning classification project.
+Do not fabricate 100% accuracy.
+Use actual system-level metrics.
+1. RTO
+Actual RTO must measure:
+Time from the beginning of the recovery operation until required application workflows successfully complete.
+Do not stop the timer at Kubernetes Pod readiness.
+Compare actual RTO against the contract target.
+2. RPO
+Measure the gap between the latest committed source-side data marker and the latest verified recovered data marker.
+Use a known transaction sequence or timestamped test records.
+Do not infer RPO merely from backup creation time.
+3. Recovery success rate
+Calculate the percentage of completed drills that satisfy all mandatory application recovery requirements.
+4. Data integrity
+Evaluate:
+- Database integrity.
+- Required records.
+- Transaction sequence.
+- File checksums.
+- Repository integrity.
+- Application-specific invariants.
+5. Functional recovery
+Measure the success rate of predeclared essential application workflows.
+6. Detection quality
+For controlled recovery failures, calculate:
+- True positives.
+- False positives.
+- False negatives.
+- False acceptance rate.
+- False rejection rate.
+Ground truth must be declared before each test.
+7. Performance
+Measure:
+- Assessment duration.
+- Restore duration.
+- CPU usage.
+- Memory consumption.
+- Storage consumption.
+- Resource overhead.
+- Cost estimates where supported.
+8. Evidence quality
+Measure the percentage of decisions with:
+- Traceable test outputs.
+- Contract versions.
+- Recovery-point metadata.
+- Reproducible assessment records.
+- Verifiable report signatures.
+PART J — EXPERIMENTAL DESIGN
+Use three baseline approaches.
+BASELINE A:
+Backup job status only.
+BASELINE B:
+Successful resource restoration and Kubernetes workload readiness.
+BASELINE C:
+RecoveryGate with application functionality, data integrity, dependency verification, security requirements and recovery objectives.
+All approaches must evaluate the same underlying backup and restoration experiments where applicable.
+Controlled scenarios
+Create controlled and documented tests:
+1. Successful clean restoration.
+2. Missing persistent volume.
+3. Missing application configuration.
+4. Missing service dependency.
+5. Wrong application recovery order.
+6. Database consistency failure.
+7. Older recovery point with measurable data loss.
+8. Altered image digest.
+9. Missing image signature where a signature is mandatory.
+10. Excessive service-account permission.
+11. Missing required NetworkPolicy.
+12. Application startup succeeds but an essential workflow fails.
+13. Inaccessible test encryption-key reference.
+14. Recovery time exceeds configured RTO.
+These are controlled technical fault-injection tests.
+Do not run actual ransomware.
+Do not execute malicious malware.
+Do not claim these experiments reproduce every aspect of a real enterprise ransomware incident.
+Experimental methodology
+For every test:
+1. Define the expected outcome in advance.
+2. Create the original application state.
+3. Record source data and transaction markers.
+4. Create the backup.
+5. Restore the backup.
+6. Execute the relevant validation checks.
+7. Record timings and results.
+8. Compare against the baselines.
+9. Repeat the test.
+10. Archive the evidence.
+Use multiple independent runs.
+Report medians, means, variation and percentiles as appropriate.
+Do not tune the test after observing results without disclosing the change.
+Independent validation
+Where possible, arrange a review with DevOps engineers, cloud administrators or security practitioners.
+Ask them to assess:
+- The Recovery Contract.
+- Recovery plan usefulness.
+- Recovery evidence quality.
+- Realistic business requirements.
+- Limitations compared with their existing tools.
+Do not describe a small expert review as formal enterprise adoption.
+PART K — TECHNICAL STACK
+Use this stack unless a clearly justified implementation problem requires a change.
+Frontend:
+- React.
+- TypeScript.
+- Vite.
+- Tailwind CSS.
+- shadcn/ui or an equivalent accessible UI component library.
+- React Router.
+- TanStack Query.
+- React Flow for application dependency graphs.
+- Recharts for recovery metrics.
+Backend:
+- Python 3.11 or a currently supported compatible release.
+- FastAPI.
+- Pydantic.
+- SQLAlchemy.
+- Alembic.
+Database:
+- PostgreSQL.
+Background jobs:
+- Redis.
+- RQ worker.
+Containerisation:
+- Docker.
+- Docker Compose.
+Infrastructure:
+- Kubernetes.
+- kind or k3d.
+- Velero.
+- MinIO.
+Security:
+- Trivy.
+- Cosign.
+- Kubernetes RBAC.
+- NetworkPolicy.
+- Ed25519 signatures.
+Testing:
+- Pytest.
+- HTTPX.
+- Playwright.
+- Locust or k6 where useful.
+DevSecOps:
+- Git.
+- GitHub Actions.
+- Ruff.
+- Mypy.
+- Bandit.
+- Dependency scanning.
+- Docker image scanning.
+Observability:
+- Structured logging.
+- Prometheus.
+- Grafana.
+- OpenTelemetry where feasible.
+Do not introduce unnecessary technologies merely to make the stack appear sophisticated.
+PART L — SYSTEM ARCHITECTURE
+Use a modular monolith with an independent recovery worker.
+Do not start with a large microservice architecture.
+The architecture should contain:
+1. React frontend.
+2. FastAPI backend.
+3. PostgreSQL.
+4. Redis queue.
+5. Recovery orchestration worker.
+6. Kubernetes collector.
+7. Velero backup/restore adapter.
+8. Recovery Contract engine.
+9. Dependency and planning engine.
+10. Application validation engine.
+11. Security validation engine.
+12. Evidence and report generator.
+Conceptual data flow:
+Customer
+→ Frontend
+→ FastAPI
+→ PostgreSQL and job queue
+→ Recovery worker
+→ Velero
+→ Isolated Kubernetes recovery environment
+→ Application validation
+→ Security validation
+→ Recovery policy evaluation
+→ Evidence generation
+→ Dashboard and report.
+Keep the worker separate because restoration operations are long-running and should not block normal API requests.
+Implement:
+- Job states.
+- Retries.
+- Timeouts.
+- Idempotency.
+- Per-cluster concurrency limits.
+- Progress reporting.
+- Safe cleanup.
+- Error classification.
+A failed or incomplete job must never be treated as successful.
+PART M — DATABASE MODEL
+Design appropriate relational tables.
+Suggested initial entities:
+1. users
+2. applications
+3. application_components
+4. dependencies
+5. recovery_contracts
+6. contract_versions
+7. recovery_points
+8. incident_cases
+9. incident_affected_components
+10. recovery_plans
+11. recovery_drills
+12. drill_steps
+13. validation_results
+14. recovery_metrics
+15. evidence_reports
+16. audit_logs
+Use foreign keys and sensible indexes.
+Use JSONB only where variable structured metadata is needed.
+For a two-person prototype, a single-tenant application with role-based user access is sufficient.
+Design the schema so tenant separation can be introduced later, but do not overbuild multi-tenancy now.
+PART N — API DESIGN
+Design versioned REST APIs.
+Suggested routes:
+Applications:
+- POST /api/v1/applications
+- GET /api/v1/applications
+- GET /api/v1/applications/{id}
+- PUT /api/v1/applications/{id}
+Recovery Contracts:
+- POST /api/v1/contracts
+- GET /api/v1/contracts
+- GET /api/v1/contracts/{id}
+- POST /api/v1/contracts/{id}/validate
+Recovery points:
+- GET /api/v1/applications/{id}/recovery-points
+- GET /api/v1/recovery-points/{id}
+Recovery drills:
+- POST /api/v1/drills
+- GET /api/v1/drills
+- GET /api/v1/drills/{id}
+- GET /api/v1/drills/{id}/results
+Incident management:
+- POST /api/v1/incidents
+- GET /api/v1/incidents/{id}
+- POST /api/v1/incidents/{id}/affected-components
+- POST /api/v1/incidents/{id}/recovery-plan
+Reports:
+- GET /api/v1/reports
+- GET /api/v1/reports/{id}
+- POST /api/v1/reports/{id}/verify
+Use appropriate HTTP codes, request validation and standard error responses.
+Long-running drill requests must return an asynchronous job identifier.
+PART O — FRONTEND PRODUCT DESIGN
+The interface must look like a genuine enterprise cybersecurity and infrastructure operations product.
+Do not make it look like a generic student dashboard.
+Use a professional visual identity:
+- Deep navy backgrounds for navigation.
+- Neutral white or light grey content surfaces.
+- Restrained teal/blue accents.
+- Amber for warnings.
+- Red for actual failures.
+- Green for verified success.
+- Consistent typography.
+- Clear spacing.
+- Readable data tables.
+- Proper responsive behaviour.
+- Accessible status labels.
+Avoid excessive gradients, animated decorations, emojis and unnecessarily rounded cards.
+Create the following pages:
+1. Executive Overview
+Display:
+- Registered applications.
+- Recovery readiness status.
+- Recent recovery drills.
+- Failed recovery assessments.
+- Outstanding recovery risks.
+- RTO compliance.
+- RPO compliance.
+- Recent incident cases.
+- Recovery activity timeline.
+2. Application Inventory
+Show:
+- Application name.
+- Components.
+- Business criticality.
+- Dependencies.
+- Recovery requirements.
+- Latest recovery assessment.
+3. Dependency Explorer
+Show an interactive directed graph.
+Include:
+- Upstream dependencies.
+- Downstream dependencies.
+- Critical components.
+- Affected components.
+- Recommended recovery ordering.
+4. Recovery Contract Studio
+Allow administrators to create, modify, validate and approve versioned Recovery Contracts.
+Support YAML import/export where appropriate.
+Show validation errors clearly.
+5. Backup and Recovery Points
+Show:
+- Backup records.
+- Backup timestamps.
+- Source application.
+- Recovery-point status.
+- Last successful restoration test.
+- Known integrity or accessibility findings.
+Do not show an untested backup as verified.
+6. Recovery Drill Centre
+Allow users to:
+- Schedule a drill.
+- Trigger a manual drill.
+- Select the recovery point.
+- Monitor progress.
+- Inspect individual steps.
+- View failures and logs.
+7. Incident Workspace
+Allow operators to:
+- Create incident cases.
+- Mark affected services.
+- View impact propagation.
+- Generate a recovery plan.
+- Review recovery priorities.
+8. Recovery Assurance
+Display:
+- Functional test results.
+- Integrity check results.
+- Security findings.
+- Dependency validation.
+- Actual RTO/RPO.
+- Decision and explanation.
+9. Evidence and Reports
+Generate reports in JSON and HTML.
+PDF export is optional.
+The report must record the contract version, source recovery point, tool versions, timings, findings and cryptographic verification information.
+10. Audit and Settings
+Provide authorised user access management, audit history and environment settings.
+All dashboard information must come from backend APIs or clearly labelled test fixtures.
+Do not populate the real dashboard with invented operational metrics.
+PART P — SECURITY REQUIREMENTS
+RecoveryGate must be secure itself.
+Threats to consider:
+- Compromised source environment.
+- Malicious restored container image.
+- Untrusted application input during testing.
+- Exposed Kubernetes credentials.
+- Excessive recovery-worker permissions.
+- Cross-environment network access.
+- Evidence tampering.
+- Report-signing key theft.
+- Unauthorised recovery-plan execution.
+- Cross-user data access.
+- Malicious configuration files.
+Controls:
+1. Use least-privilege Kubernetes RBAC.
+2. Keep source and recovery environments separate.
+3. Never expose the Kubernetes admin kubeconfig to the frontend.
+4. Do not store plaintext Kubernetes Secret values.
+5. Keep signing keys separate from the database.
+6. Use explicit user approval for high-impact actions.
+7. Apply worker resource limits.
+8. Restrict network egress in test recovery environments.
+9. Protect uploaded files and configuration data.
+10. Record privileged actions in audit logs.
+11. Validate all contract inputs.
+12. Implement timeouts and safe cancellation.
+13. Clean up disposable recovery resources.
+14. Never run arbitrary shell commands supplied by application data.
+Do not use production credentials or customer backups during development.
+All recovery tests must run in authorised, disposable test environments.
+PART Q — NON-GOALS AND STRICT SCOPE LIMITS
+Do not build:
+- A ransomware detection engine.
+- Antivirus software.
+- An EDR platform.
+- A SIEM system.
+- A malware reverse-engineering engine.
+- A universal enterprise backup engine.
+- A replacement for Veeam, AWS or Commvault.
+- A fully autonomous digital forensics platform.
+- A multi-cloud enterprise recovery system in the initial MVP.
+- An unrestricted production restoration controller.
+Do not claim that RecoveryGate can prove a backup contains no malware.
+Do not claim a complete ransomware-proof recovery.
+Do not claim all production data can be restored perfectly.
+The product verifies explicit requirements and records the evidence available.
+PART R — FOUR-MONTH IMPLEMENTATION ROADMAP
+Implement over 16 weeks.
+Weeks 1–2:
+- Project setup.
+- Architecture.
+- Threat model.
+- Learning Kubernetes, Velero and recovery workflows.
+- Competitor and requirement validation.
+Weeks 3–4:
+- Local Kubernetes clusters.
+- MinIO.
+- Velero.
+- Gitea and PostgreSQL.
+- Manual end-to-end backup and restore demonstration.
+Weeks 5–6:
+- FastAPI.
+- PostgreSQL.
+- Application registration.
+- Recovery Contract schema.
+- Dependency modelling.
+Weeks 7–8:
+- Recovery worker.
+- Backup and restore integration.
+- Recovery-point inventory.
+- Drill lifecycle.
+Weeks 9–10:
+- Database integrity testing.
+- Functional application tests.
+- Dependency verification.
+- Security checks.
+- RTO/RPO calculations.
+Weeks 11–12:
+- Recovery planning.
+- Incident workspace.
+- Decision engine.
+- Evidence generation.
+- React frontend.
+Weeks 13–14:
+- Repeated evaluation experiments.
+- Baseline comparisons.
+- Failure injection.
+- Performance measurement.
+- Ablation studies.
+Weeks 15–16:
+- Security hardening.
+- Reliability testing.
+- Documentation.
+- Paper preparation.
+- Final demonstration.
+Never skip the functional recovery integration test in weeks 3–4.
+If that foundation fails, do not build the dashboard first.
+PART S — TWO-STUDENT RESPONSIBILITY DIVISION
+Student 1: Infrastructure and Recovery Engineering.
+Responsibilities:
+- Docker and Kubernetes.
+- Velero integration.
+- MinIO.
+- Source and recovery environments.
+- Backup and restoration workflows.
+- Database recovery verification.
+- Recovery orchestration worker.
+- Application test automation.
+- RTO/RPO measurement.
+Student 2: Security and Platform Engineering.
+Responsibilities:
+- FastAPI.
+- PostgreSQL.
+- Recovery Contract.
+- Dependency modelling.
+- Security validation.
+- Recovery decision engine.
+- Evidence signing.
+- React frontend.
+- Audit logging.
+- CI/CD.
+Both students jointly own:
+- Architecture reviews.
+- Threat modelling.
+- API contracts.
+- Integration tests.
+- Research experiments.
+- Final documentation.
+Ensure both students can understand and explain the complete system.
+PART T — DEVELOPMENT WORKFLOW AND RULES FOR YOU
+Follow this exact engineering workflow.
+PHASE 1: UNDERSTAND
+Read this complete specification.
+Identify ambiguities and technical dependencies.
+Do not immediately generate the full application.
+PHASE 2: RESEARCH AND DESIGN
+Research official documentation for:
+- Kubernetes.
+- Velero.
+- MinIO.
+- PostgreSQL.
+- Gitea.
+- WordPress.
+- FastAPI.
+- Trivy.
+- Cosign.
+Produce:
+- Product requirements document.
+- Architecture diagram.
+- Component diagram.
+- Deployment diagram.
+- Database ER diagram.
+- Recovery workflow.
+- API contract.
+- Threat model.
+- Test strategy.
+- 16-week implementation plan.
+PHASE 3: CRITICAL REVIEW
+Challenge the architecture.
+Find components that are already implemented by existing products.
+Identify unrealistic assumptions and missing dependencies.
+Tell us what should be removed from the MVP.
+Do not invent a research novelty claim.
+PHASE 4: FOUNDATION IMPLEMENTATION
+Create the project structure.
+Set up:
+- Git.
+- Frontend.
+- Backend.
+- Database.
+- Redis.
+- Docker Compose.
+- Kubernetes manifests.
+- Logging and configuration.
+Verify that all services actually start and communicate.
+PHASE 5: RECOVERY PROOF OF CONCEPT
+Before building the complete dashboard:
+1. Deploy Gitea and PostgreSQL.
+2. Create real repository data.
+3. Back up Kubernetes resources and persistent volumes.
+4. Restore into a separate disposable recovery environment.
+5. Verify that existing data and repository operations work.
+6. Measure restore time.
+7. Record results.
+Only proceed when this workflow is reproducible.
+PHASE 6: FEATURE IMPLEMENTATION
+Implement one module at a time.
+For every feature:
+- Define requirements.
+- Implement backend.
+- Implement frontend.
+- Add database migrations.
+- Add tests.
+- Run integration tests.
+- Verify UI behaviour.
+- Update documentation.
+PHASE 7: INTEGRATION
+Connect all modules through stable API contracts.
+No frontend mock data may be presented as a real assessment.
+PHASE 8: EXPERIMENTAL VALIDATION
+Run the predefined experiments.
+Produce raw results and reproducibility information.
+Compare against conventional backup-job and restore-health baselines.
+PHASE 9: DELIVERY
+Prepare:
+- Complete source code.
+- Setup instructions.
+- Docker Compose configuration.
+- Kubernetes manifests.
+- Environment configuration example.
+- Database migration files.
+- Automated test suite.
+- Architecture documentation.
+- API documentation.
+- Threat model.
+- Experimental results.
+- Known limitations.
+- Demonstration script.
+PART U — WORKSPACE AND CODE ORGANISATION
+Create a clean and maintainable repository.
+Suggested structure:
+recoverygate/
+│
+├── AGENTS.md
+├── README.md
+├── docker-compose.yml
+├── .env.example
+├── .gitignore
+│
+├── docs/
+│   ├── PRD.md
+│   ├── ARCHITECTURE.md
+│   ├── THREAT_MODEL.md
+│   ├── RECOVERY_CONTRACT.md
+│   ├── EXPERIMENTAL_METHODOLOGY.md
+│   ├── API_DESIGN.md
+│   └── DEVELOPMENT_ROADMAP.md
+│
+├── frontend/
+│   ├── src/
+│   │   ├── components/
+│   │   ├── pages/
+│   │   ├── features/
+│   │   ├── hooks/
+│   │   ├── services/
+│   │   ├── layouts/
+│   │   └── types/
+│   └── package.json
+│
+├── backend/
+│   ├── app/
+│   │   ├── api/
+│   │   ├── core/
+│   │   ├── models/
+│   │   ├── schemas/
+│   │   ├── repositories/
+│   │   ├── services/
+│   │   ├── contracts/
+│   │   ├── recovery/
+│   │   ├── planning/
+│   │   ├── validation/
+│   │   ├── security/
+│   │   ├── evidence/
+│   │   └── workers/
+│   ├── tests/
+│   └── requirements.txt
+│
+├── infrastructure/
+│   ├── docker/
+│   ├── kubernetes/
+│   ├── velero/
+│   ├── minio/
+│   └── recovery-environment/
+│
+├── contracts/
+│   ├── examples/
+│   └── schemas/
+│
+├── experiments/
+│   ├── scenarios/
+│   ├── fixtures/
+│   ├── scripts/
+│   ├── results/
+│   └── reports/
+│
+└── scripts/
+Modify this structure if technically necessary, but preserve separation between product code, infrastructure, tests, documentation and experiments.
+PART V — DEFINITION OF DONE
+The project is not complete merely because the frontend renders.
+The minimum successful project must demonstrate:
+1. An organisation can register a real application.
+2. A Recovery Contract can be created and validated.
+3. Application dependencies can be represented.
+4. A backup can be created using Velero.
+5. A recovery drill can be triggered.
+6. The application can be restored into an isolated test environment.
+7. Database integrity can be checked.
+8. Real application operations can be tested.
+9. Security checks can be executed.
+10. Actual RTO and RPO can be measured.
+11. A recovery decision can be generated.
+12. A report can be produced and its integrity verified.
+13. Failures are correctly represented as REJECT or MANUAL REVIEW.
+14. Results can be compared against simpler baselines.
+15. Another developer can reproduce the documented experiment.
+At least one application must be fully integrated end to end. A second application should be added if the schedule permits.
+PART W — FINAL INSTRUCTIONS
+Be technically honest.
+Do not manufacture impressive results.
+Do not insert dummy metrics into the real product dashboard.
+Do not claim that a feature works without executing it.
+Do not silently change the agreed architecture.
+Do not install unnecessary packages or introduce unnecessary services.
+Do not perform destructive commands against source or production environments.
+Ask for approval before running operations that delete resources, reset databases, modify clusters or expose infrastructure.
+Use Git commits and keep changes reviewable.
+When a feature is incomplete, explain exactly what remains.
+When a tool integration cannot be verified, mark it as incomplete.
+When the project scope becomes too large, prioritise the end-to-end recovery workflow over cosmetic features.
+The most important outcome is a functional, secure, measurable and reproducible cyber-recovery product that demonstrates real engineering ability and a defensible research contribution.
+START BY ANALYSING THIS COMPLETE SPECIFICATION.
+Do not begin coding immediately.
+First deliver:
+1. Your understanding of RecoveryGate.
+2. A critical feasibility assessment.
+3. A proposed architecture.
+4. A component-by-component implementation plan.
+5. A list of technical risks and unresolved questions.
+6. The first end-to-end recovery proof-of-concept plan.
+Wait for our review of the plan before starting major implementation.
+
+
+
+give me a geniune  honeste review about this project ,is it meets the standards i want and is it really worth doing as final year project , if not suggest me how can i make this project more secure based and in depth security suggest me plz i need your help

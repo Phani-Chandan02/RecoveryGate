@@ -1,0 +1,88 @@
+# WordPress Recovery Contract — Example v1.0
+contract_version: "1.0"
+
+application:
+  name: "wordpress-platform"
+  description: "WordPress CMS with MariaDB backend"
+  criticality: "medium"
+
+recovery_objectives:
+  rto_seconds: 1200     # 20 minutes
+  rpo_seconds: 600      # 10 minutes
+
+components:
+  - name: "mariadb"
+    type: "database"
+    criticality: "critical"
+    namespace: "wordpress"
+    image_reference: "mariadb:10.11"
+
+  - name: "wordpress"
+    type: "application"
+    criticality: "high"
+    namespace: "wordpress"
+    image_reference: "wordpress:6.5-apache"
+    depends_on:
+      - "mariadb"
+
+storage:
+  required:
+    - name: "wordpress-data"
+      namespace: "wordpress"
+      required: true
+    - name: "mariadb-data"
+      namespace: "wordpress"
+      required: true
+
+functional_checks:
+  - id: "homepage"
+    type: "http_workflow"
+    description: "WordPress homepage accessible"
+    required: true
+
+  - id: "admin_login"
+    type: "http_workflow"
+    description: "WordPress admin login succeeds"
+    required: true
+
+  - id: "page_retrieval"
+    type: "http_workflow"
+    description: "Known page content is accessible"
+    required: true
+
+  - id: "media_upload"
+    type: "file_operation"
+    description: "Media upload and retrieval"
+    required: false
+
+data_integrity:
+  database_checks: true
+  repository_integrity: false
+  expected_min_posts: 1
+
+security:
+  approved_image_required: true
+  enforce_non_root: false   # WordPress official image runs as www-data
+  require_network_policy: true
+  trivy_scan: true
+  cosign_verify: false
+
+evidence:
+  capture_restore_duration: true
+  capture_recovery_point: true
+  generate_signed_report: true
+
+pvc_forensics:
+  enabled: false
+
+contract_attestation:
+  signature_required: false
+
+network_containment:
+  enabled: false
+
+secret_lineage:
+  enabled: false
+
+blast_radius:
+  enabled: false

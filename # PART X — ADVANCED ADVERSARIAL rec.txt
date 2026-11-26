@@ -1,0 +1,1705 @@
+# PART X — ADVANCED ADVERSARIAL RECOVERY ASSURANCE EXTENSIONS
+
+## 1. PURPOSE OF THIS ADDENDUM
+
+Extend the existing RecoveryGate architecture with five security-focused capabilities.
+
+These capabilities strengthen the original three-stage recovery lifecycle without replacing the existing Recovery Contract, recovery orchestration, application validation, security validation or evidence-generation modules.
+
+The extended platform must investigate additional recovery risks:
+
+1. Persistent compromise artifacts inside restored application volumes.
+2. Tampering with Recovery Contracts or replaying old recovery evidence.
+3. Network isolation that appears configured but is not actually enforced.
+4. Missing, replaced, expired or corrupted secrets and cryptographic dependencies.
+5. Privilege and credential relationships that expand an incident's potential blast radius.
+
+The extended system must be capable of identifying suspicious recovery conditions and producing evidence-backed decisions.
+
+These extensions must remain integrated with the original RecoveryGate architecture.
+
+They are not five independent applications.
+
+## 2. REQUIRED MODULE ORGANISATION
+
+Integrate the extensions into the following existing directories.
+
+backend/app/
+
+├── contracts/
+│   ├── contract_engine.py
+│   ├── contract_attestation.py
+│   └── signature_verifier.py
+│
+├── security/
+│   ├── pvc_forensics.py
+│   ├── containment_prober.py
+│   ├── secret_lineage.py
+│   ├── network_probe.py
+│   ├── image_verifier.py
+│   └── rbac_auditor.py
+│
+├── validation/
+│   ├── database_validator.py
+│   ├── application_validator.py
+│   ├── pvc_validator.py
+│   ├── security_validator.py
+│   └── recovery_assurance.py
+│
+├── planning/
+│   ├── dependency_graph.py
+│   ├── recovery_planner.py
+│   └── blast_radius.py
+│
+├── evidence/
+│   ├── evidence_builder.py
+│   ├── report_signer.py
+│   ├── challenge_manager.py
+│   └── verification.py
+│
+└── workers/
+    └── recovery_worker.py
+
+Add appropriate unit and integration tests under backend/tests/.
+
+Do not duplicate existing functionality. Inspect the repository before creating files and integrate with the existing modules.
+
+# ADD-ON 1 — CLEANROOM PVC PERSISTENCE AND DWELL-TIME FORENSICS
+
+File:
+
+backend/app/security/pvc_forensics.py
+
+Related modules:
+
+- backend/app/validation/pvc_validator.py
+- backend/app/evidence/evidence_builder.py
+- backend/app/workers/recovery_worker.py
+
+Lifecycle integration:
+
+- Stage 1: Before an incident, during scheduled recovery drills.
+- Stage 3: After restoration, before a restored application can be accepted for production promotion.
+
+## 1.1 Security problem
+
+A backup can contain unwanted persistent artifacts that existed before the backup was created.
+
+Examples include:
+
+- Modified application scripts.
+- Unexpected executable binaries.
+- Modified Git hooks.
+- Unexpected SSH authorized keys.
+- Web shell-like scripts in application upload directories.
+- Altered application configuration.
+- Unexpected changes to permissions or file ownership.
+- Suspicious files introduced into persistent volumes.
+
+A successful backup and restore does not independently establish that all restored persistent data is trustworthy.
+
+RecoveryGate must therefore introduce a cleanroom persistent-volume inspection capability.
+
+The system must compare the restored filesystem against an approved, cryptographically protected baseline and evaluate additional volume-specific security rules.
+
+Do not claim that this mechanism identifies every type of malware or persistent compromise.
+
+It is a deterministic integrity and suspicious-artifact assessment mechanism.
+
+## 1.2 Approved filesystem baseline creation
+
+Create a baseline-generation workflow for each registered application volume.
+
+A baseline must be established only from an explicitly reviewed and approved application state.
+
+The workflow should:
+
+1. Identify the application and PVC.
+2. Identify the volume type and filesystem.
+3. Mount a disposable or known-good volume snapshot into a controlled inspection environment.
+4. Traverse the filesystem.
+5. Record relevant file metadata.
+6. Calculate content hashes.
+7. Generate a Merkle tree.
+8. Sign or otherwise cryptographically protect the resulting baseline.
+9. Store its version, scope, hash and approval information.
+
+A baseline must not be automatically trusted merely because it was generated during a previous drill.
+
+Require an explicit approval state.
+
+## 1.3 Merkle file-tree implementation
+
+Build a deterministic Merkle-tree implementation.
+
+For each filesystem entry, collect the following information where supported:
+
+- Normalised relative path.
+- File type.
+- File size.
+- File permissions.
+- UID.
+- GID.
+- SHA-256 content hash for regular files.
+- Symlink target for symbolic links.
+- Relevant timestamps only when the contract explicitly requires them.
+
+Do not silently include volatile metadata that changes between otherwise identical recovery runs.
+
+Use a well-defined canonical encoding.
+
+Recommended design:
+
+Leaf:
+
+SHA256("leaf" || canonical_file_record)
+
+Internal node:
+
+SHA256("node" || left_child_hash || right_child_hash)
+
+Root:
+
+The final Merkle root for the complete selected filesystem scope.
+
+Domain-separate leaf and internal-node hashes to avoid ambiguous encodings.
+
+Sort entries deterministically by normalised path.
+
+Handle:
+
+- Empty directories.
+- Symlinks.
+- Special files.
+- Hard links.
+- Permission changes.
+- Ownership changes.
+- Files added after baseline approval.
+- Files deleted after baseline approval.
+
+Define an explicit policy for excluded volatile paths.
+
+Exclusions must be visible in the baseline manifest and Recovery Contract.
+
+Do not ignore files by default merely to reduce the number of differences.
+
+## 1.4 Restored-volume inspection
+
+Create a temporary validation Job for restored volumes.
+
+The Job must:
+
+- Operate only inside the designated recovery environment.
+- Use an unprivileged container.
+- Run with a read-only root filesystem.
+- Drop unnecessary Linux capabilities.
+- Use an appropriate seccomp profile.
+- Use a dedicated least-privilege ServiceAccount.
+- Have restricted network access.
+- Avoid hostPath mounts.
+- Have CPU, memory and execution-time limits.
+- Never modify the inspected data.
+
+Mount the restored PVC read-only.
+
+However, read-only mounting alone must not be considered complete isolation.
+
+Ensure that no other application container or writer can modify the restored volume while inspection is in progress.
+
+Where supported, prefer an immutable or separate storage snapshot for the inspection operation.
+
+Document filesystem and CSI-specific limitations.
+
+Do not mount a production source PVC into the forensic scanner.
+
+## 1.5 Filesystem comparison
+
+Compare the restored-volume manifest with the approved baseline.
+
+Generate structured findings:
+
+- ADDED_FILE
+- DELETED_FILE
+- CONTENT_MODIFIED
+- PERMISSION_CHANGED
+- OWNERSHIP_CHANGED
+- SYMLINK_CHANGED
+- EXECUTABLE_ADDED
+- FORBIDDEN_ARTIFACT_FOUND
+- GIT_HOOK_MODIFIED
+- BASELINE_MISSING
+- BASELINE_SIGNATURE_INVALID
+
+Each finding must include:
+
+- Application ID.
+- PVC ID.
+- Relative file path.
+- Finding category.
+- Expected value or hash.
+- Observed value or hash.
+- Severity.
+- Baseline version.
+- Inspection timestamp.
+- Evidence reference.
+
+Do not include secret contents in findings.
+
+## 1.6 Forbidden-artifact detection
+
+Implement configurable rules per application and volume type.
+
+For WordPress upload storage:
+
+- Detect PHP scripts in directories where the Recovery Contract forbids executable scripts.
+- Detect unexpected shell scripts.
+- Detect ELF binary files.
+- Detect new executable files.
+- Detect changes to security-sensitive upload paths.
+
+For Gitea storage:
+
+- Compare .git/hooks against approved baseline records.
+- Identify new or modified hooks.
+- Inspect unexpected executable files.
+- Inspect unexpected SSH-related persistence artifacts in configured paths.
+
+For general application volumes:
+
+- Inspect executable permission bits.
+- Check ELF file magic.
+- Identify suspicious additions or modifications.
+- Apply contract-defined path and extension rules.
+
+Do not globally flag every PHP or shell file in every volume.
+
+Use application-specific policies.
+
+Do not automatically delete suspicious files.
+
+Do not execute discovered scripts or binaries.
+
+## 1.7 Contract extension
+
+Add this section to the Recovery Contract:
+
+```yaml
+pvc_forensics:
+  enabled: true
+
+  baseline:
+    required: true
+    policy_id: "gitea-data-v1"
+    signed_manifest_required: true
+    baseline_manifest_hash: "sha256:..."
+
+  inspection:
+    read_only_mount_required: true
+    isolated_job_required: true
+    scan_file_hashes: true
+    scan_permissions: true
+    scan_ownership: true
+    detect_symlinks: true
+
+  artifact_rules:
+    forbid_unapproved_executables: true
+    verify_git_hooks_integrity: true
+    forbid_php_in_uploads: true
+    forbid_shell_scripts_in_uploads: true
+
+  decision:
+    unknown_baseline_action: "MANUAL_REVIEW"
+    invalid_baseline_action: "REJECT"
+    modified_critical_file_action: "REJECT"
+```
+
+Validate the schema and ensure that the application's rules are configurable.
+
+## 1.8 Integration requirements
+
+Connect PVC forensics to the existing Recovery Assurance Engine.
+
+A required PVC finding must influence the final recovery decision.
+
+Examples:
+
+- New prohibited executable: REJECT.
+- Modified mandatory Git hook: REJECT.
+- Baseline unavailable: MANUAL REVIEW.
+- Non-critical unexpected file: MANUAL REVIEW or contract-configured decision.
+- Verified unchanged volume: PASS for the checks performed.
+
+A successful Merkle comparison must not be described as proof that the application is malware-free.
+
+# ADD-ON 2 — CRYPTOGRAPHICALLY SIGNED RECOVERY CONTRACTS AND ANTI-REPLAY ATTESTATION
+
+Files:
+
+backend/app/contracts/contract_attestation.py
+
+backend/app/contracts/signature_verifier.py
+
+backend/app/evidence/challenge_manager.py
+
+backend/app/evidence/verification.py
+
+Lifecycle integration:
+
+- Before recovery execution.
+- During every recovery drill.
+- During post-restoration validation.
+- During evidence verification.
+
+## 2.1 Security problem
+
+The Recovery Contract controls which application images, dependencies, security requirements and recovery conditions are considered acceptable.
+
+An attacker who can modify a contract in the database could attempt to weaken recovery requirements.
+
+For example:
+
+- Disable mandatory non-root execution.
+- Change an approved image digest.
+- Remove a required PVC.
+- Disable a mandatory security check.
+- Increase the permitted RTO.
+- Remove an authentication dependency.
+- Change an acceptance policy.
+
+Database access alone must not be sufficient to silently redefine an approved recovery policy.
+
+## 2.2 Detached Ed25519 signatures
+
+Implement cryptographic signing of every approved Recovery Contract version.
+
+Use Ed25519 signatures.
+
+Do not keep the private signing key in PostgreSQL.
+
+Use a split-trust design:
+
+1. Contract author creates a draft.
+2. Author submits the contract for approval.
+3. An authorised approval process produces the signature.
+4. The signature is associated with the exact canonical contract content.
+5. The recovery worker independently verifies it.
+6. Only verified contract versions may control recovery execution.
+
+The private key must be held outside the application database.
+
+For the initial implementation, use a locally managed offline signing utility or an appropriately protected signing environment.
+
+Future implementations may integrate HSM or KMS signing.
+
+The verification public keys must come from a trusted configuration source separate from the contract record.
+
+## 2.3 Canonical contract representation
+
+Before signing:
+
+1. Parse and validate the YAML.
+2. Convert it to a well-defined canonical representation.
+3. Calculate a SHA-256 hash.
+4. Sign the canonical bytes.
+5. Store the signature as a detached artifact.
+
+The canonicalisation algorithm must be deterministic.
+
+Changes in key order, whitespace or formatting must not create different signatures for semantically identical contracts.
+
+Changes to any security-relevant field must invalidate the signature.
+
+## 2.4 Signature metadata
+
+Each signed contract must carry:
+
+- Contract ID.
+- Contract version.
+- Canonicalisation version.
+- Content hash.
+- Signature algorithm.
+- Signature value.
+- Signer key ID.
+- Approval identity or approval record reference.
+- Signing time.
+- Validity period where required.
+- Revocation status reference.
+
+Example:
+
+```json
+{
+  "contract_id": "gitea-recovery",
+  "version": 4,
+  "algorithm": "Ed25519",
+  "canonicalization": "recoverygate-canonical-v1",
+  "content_hash": "sha256:...",
+  "signer_key_id": "recoverygate-admin-2026",
+  "signature": "...",
+  "approved_at": "2026-11-26T10:00:00Z"
+}
+```
+
+This is a structural example; implement a validated schema.
+
+## 2.5 Independent worker-side verification
+
+The recovery worker must verify the contract before:
+
+- Creating a restoration job.
+- Modifying a recovery namespace.
+- Running application validation.
+- Applying acceptance policies.
+- Generating a final ACCEPT decision.
+
+The worker must not trust a Boolean `signature_valid` field supplied by the API or PostgreSQL.
+
+It must independently calculate and verify the signature.
+
+If verification fails:
+
+- Stop the recovery workflow.
+- Do not execute restoration or validation instructions from the untrusted contract.
+- Generate a security audit event.
+- Record CONTRACT_SIGNATURE_MISMATCH.
+- Return REJECT.
+
+If the public key is unavailable or key status cannot be established, return MANUAL REVIEW rather than silently accepting the contract.
+
+Implement key rotation and revocation handling.
+
+An older but valid signed contract must not automatically override a newer approved version. Define an authorised rollback procedure.
+
+## 2.6 Anti-replay attestation
+
+Introduce challenge-bound evidence generation.
+
+For each post-restoration validation run:
+
+1. Create a unique cryptographically random nonce.
+2. Bind it to the current assessment ID.
+3. Bind it to the verified contract ID and version.
+4. Bind it to the exact Velero Restore UID.
+5. Bind it to the Kubernetes recovery Namespace UID.
+6. Bind it to the relevant PVC identities where available.
+7. Set a short validity period.
+8. Mark the nonce as single-use.
+9. Reject expired or previously consumed challenges.
+
+The worker must include the challenge in the evidence report.
+
+A previous recovery drill's signed report must not be accepted as evidence for a newly restored namespace.
+
+Do not rely on namespace names alone. Names may be reused; use immutable Kubernetes object UIDs.
+
+## 2.7 Evidence signature
+
+Use a separate report-signing identity where practical.
+
+The completed evidence report should include:
+
+- Assessment ID.
+- Contract ID and version.
+- Contract content hash.
+- Challenge nonce identifier.
+- Restore UID.
+- Namespace UID.
+- PVC identifiers.
+- Recovery point identifier.
+- Validation results.
+- Timestamps.
+- Tool versions.
+- Decision.
+- Evidence manifest hash.
+
+Sign the report and verify the detached signature.
+
+Keep contract approval keys and evidence-signing keys logically separate.
+
+The report verifier must check both signature validity and binding to the expected recovery execution.
+
+## 2.8 Failure codes
+
+Implement:
+
+- CONTRACT_SIGNATURE_MISMATCH
+- CONTRACT_VERSION_REVOKED
+- CONTRACT_VERSION_ROLLBACK
+- CONTRACT_PUBLIC_KEY_UNAVAILABLE
+- CONTRACT_EXPIRED
+- ATTESTATION_NONCE_EXPIRED
+- ATTESTATION_NONCE_REPLAYED
+- RESTORE_UID_MISMATCH
+- NAMESPACE_UID_MISMATCH
+- EVIDENCE_SIGNATURE_INVALID
+
+# ADD-ON 3 — ACTIVE ZERO-TRUST NETWORK CONTAINMENT PROBING
+
+File:
+
+backend/app/security/containment_prober.py
+
+Related modules:
+
+- backend/app/security/network_probe.py
+- backend/app/security/rbac_auditor.py
+- backend/app/validation/security_validator.py
+- backend/app/evidence/evidence_builder.py
+
+Lifecycle integration:
+
+- Stage 1 during scheduled recovery drills.
+- Stage 3 before a restored application can be accepted.
+
+## 3.1 Security problem
+
+A Kubernetes NetworkPolicy resource existing in the cluster does not, by itself, prove that traffic is being restricted.
+
+Actual enforcement depends on a network implementation that supports NetworkPolicy.
+
+RecoveryGate must verify effective network containment instead of trusting configuration existence alone.
+
+The system must test the specific isolation requirements defined by the Recovery Contract.
+
+## 3.2 Supported CNI requirement
+
+The recovery environment must use a network implementation that supports and enforces Kubernetes NetworkPolicy.
+
+For the initial implementation, select one CNI explicitly.
+
+Use Calico or Cilium as the initial tested implementation.
+
+Do not assume that an arbitrary local Kubernetes network plugin enforces all policy rules.
+
+Inspect and record:
+
+- CNI implementation.
+- CNI version.
+- NetworkPolicy support.
+- Relevant enforcement configuration.
+- Recovery namespace labels.
+- Workload labels.
+- Policy selectors.
+- Required ingress rules.
+- Required egress rules.
+
+If the cluster does not support the required enforcement, report NETWORK_POLICY_ENFORCEMENT_UNVERIFIED.
+
+A cluster without supported enforcement must never be marked as having verified network containment.
+
+## 3.3 Probe Job architecture
+
+Create a short-lived containment probe Job.
+
+The Job must:
+
+- Run inside the isolated recovery namespace.
+- Use an unprivileged image.
+- Run without privileged permissions.
+- Use a tightly restricted ServiceAccount.
+- Reproduce the restored workload's relevant pod labels.
+- Reproduce the intended ServiceAccount identity for the access-control test.
+- Avoid unnecessary Secret mounts.
+- Avoid mounting unrelated application storage.
+- Have network restrictions.
+- Have strict execution timeouts.
+- Produce structured results.
+- Be deleted after evidence collection.
+
+The probe must only test destinations and ports explicitly defined in the authorised test profile.
+
+Do not conduct general network scanning.
+
+Do not probe public organisations or external systems.
+
+## 3.4 Controlled test topology
+
+Create a repeatable lab test topology:
+
+- prod-sim: source simulation namespace.
+- recovery: isolated restoration namespace.
+- containment-canary: controlled destination services.
+- optional egress-test: controlled test sink.
+
+Use explicitly deployed canary services.
+
+The containment probe must only communicate with destinations defined in the test configuration.
+
+Do not use an arbitrary Internet destination as proof that egress is blocked.
+
+In particular, do not use 198.51.100.1 as a live external C2 endpoint. It belongs to a documentation-only address block.
+
+Use a controlled HTTP/TCP sink and a controlled DNS test responder.
+
+## 3.5 Four required probe types
+
+### Probe A — Lateral communication
+
+Objective:
+
+Verify that a restored workload cannot communicate with unauthorised source or sibling workloads.
+
+Test:
+
+1. Deploy known canary services in the source simulation namespace.
+2. Configure the expected isolation policies.
+3. Attempt connections to the explicitly selected canary IP/port combinations.
+4. Record connection outcomes.
+5. Verify a permitted control connection where applicable.
+
+Expected result:
+
+Unauthorised lateral access is blocked.
+
+Do not interpret a failed connection as proof of isolation until the test path itself has been verified.
+
+### Probe B — Unauthorised external egress
+
+Objective:
+
+Verify that the recovered workload cannot communicate with prohibited egress destinations.
+
+Test:
+
+1. Deploy a controlled egress sink.
+2. Configure it as a prohibited destination in the recovery policy.
+3. Attempt an HTTP or TCP connection from the probe.
+4. Collect both client-side and sink-side observations.
+5. Verify an explicitly permitted control destination separately.
+
+Expected result:
+
+The forbidden connection does not reach the controlled sink.
+
+Record DNS resolution, routing and policy conditions independently.
+
+### Probe C — Kubernetes API privilege assessment
+
+Objective:
+
+Check whether the restored workload's ServiceAccount has more Kubernetes API access than specified.
+
+Use the actual probe identity.
+
+Use the Kubernetes SelfSubjectAccessReview API to test whether selected operations are authorised.
+
+Examples:
+
+- List Secrets in the recovery namespace.
+- Read Deployments.
+- Create Pods.
+- Access selected resources outside its namespace.
+
+The request must test authorization without retrieving actual Secret contents.
+
+Do not deliberately dump Secrets or tokens into logs.
+
+Compare the actual API authorisation result with the Recovery Contract.
+
+If an operation is expected to be denied but is authorised, report an RBAC or privilege failure.
+
+If the ServiceAccount cannot be authenticated, report an inconclusive test rather than treating it as successful isolation.
+
+### Probe D — DNS containment
+
+Objective:
+
+Check whether the restored workload can resolve prohibited external DNS destinations through an unauthorised resolver.
+
+Use a controlled DNS test responder or sink.
+
+Record:
+
+- DNS query.
+- Destination resolver.
+- Response or timeout.
+- Whether the resolver observed the request.
+- Whether the destination was explicitly allowed or prohibited.
+
+Do not assume that a DNS timeout proves that all DNS exfiltration is impossible.
+
+This test only verifies the configured DNS restriction under the tested conditions.
+
+## 3.6 Positive controls and result interpretation
+
+Every negative isolation test needs a valid test-path control.
+
+For example:
+
+- Confirm the canary is reachable from an authorised test pod.
+- Confirm the controlled egress sink is running.
+- Confirm the test DNS responder answers from an authorised test client.
+- Confirm that the API authentication mechanism works.
+
+Without positive controls, an unreachable target could create a false pass.
+
+Classify each test as:
+
+- PASS: expected access was blocked and the test path was verified.
+- FAIL: prohibited communication or authorisation succeeded.
+- UNKNOWN: test could not establish whether the policy worked.
+- ERROR: the probe itself failed.
+
+Do not treat UNKNOWN or ERROR as PASS.
+
+## 3.7 Recovery Contract extension
+
+```yaml
+network_containment:
+  enabled: true
+
+  enforcement:
+    required: true
+    allowed_cni:
+      - "calico"
+      - "cilium"
+
+  isolation:
+    block_source_namespace_access: true
+    enforce_egress_restrictions: true
+    restrict_dns: true
+    restrict_kubernetes_api_access: true
+
+  probe_profile:
+    name: "recovery-isolation-v1"
+    lateral_canary_required: true
+    egress_sink_required: true
+    dns_sink_required: true
+    positive_controls_required: true
+
+  decision:
+    prohibited_communication_action: "REJECT"
+    test_path_unavailable_action: "MANUAL_REVIEW"
+    unsupported_cni_action: "MANUAL_REVIEW"
+```
+
+## 3.8 Failure codes
+
+- CNI_UNSUPPORTED
+- NETWORK_POLICY_NOT_ENFORCED
+- LATERAL_ACCESS_ALLOWED
+- PROHIBITED_EGRESS_ALLOWED
+- DNS_RESTRICTION_FAILED
+- RBAC_EXCESSIVE_PERMISSION
+- PROBE_TARGET_UNAVAILABLE
+- PROBE_POSITIVE_CONTROL_FAILED
+- CONTAINMENT_RESULT_INCONCLUSIVE
+
+# ADD-ON 4 — SECRETS AND ENCRYPTION-KEY LINEAGE VERIFICATION
+
+File:
+
+backend/app/security/secret_lineage.py
+
+Related modules:
+
+- backend/app/security/secret_auditor.py
+- backend/app/validation/security_validator.py
+- backend/app/evidence/evidence_builder.py
+
+Lifecycle integration:
+
+- Stage 1: Before an incident, during readiness drills.
+- Stage 3: After restoring an application and before acceptance.
+
+## 4.1 Security problem
+
+Application recovery can silently fail or weaken security when required cryptographic and identity dependencies are:
+
+- Missing.
+- Replaced.
+- Corrupted.
+- Expired.
+- Inaccessible.
+- Connected to an incorrect KMS key reference.
+- Replaced by default credentials.
+- Exposed through an inappropriate configuration mechanism.
+
+The platform must verify that the required secret references and cryptographic dependencies are available and consistent.
+
+Do not expose plaintext Secret values to the RecoveryGate backend or PostgreSQL.
+
+## 4.2 Secret inventory
+
+Inspect supported Kubernetes resources:
+
+- Deployments.
+- StatefulSets.
+- Pods.
+- Jobs.
+- CronJobs.
+- Secret volume references.
+- env references using secretKeyRef.
+- envFrom references using Secret.
+- TLS Secrets.
+- ConfigMaps.
+- External secret references where supported.
+
+Build a lineage mapping:
+
+Application Component → Secret Reference → Secret Identity → Expected Fingerprint → Restored Fingerprint.
+
+Record references and metadata, not plaintext secret values.
+
+## 4.3 Keyed HMAC fingerprinting
+
+Implement HMAC-SHA256 fingerprints.
+
+Do not use unkeyed SHA-256 hashes of low-entropy passwords because they may enable offline guessing.
+
+A trusted collector should read the required Secret values locally and calculate a keyed HMAC fingerprint.
+
+Use the same protected fingerprint key or controlled HMAC service for the source and recovery comparisons.
+
+The HMAC key must not be stored alongside fingerprint records in PostgreSQL.
+
+Recommended design:
+
+1. A trusted source-side collector reads only required Secret references.
+2. It canonicalises the selected Secret key/value map.
+3. It calculates an HMAC-SHA256 fingerprint using a protected key.
+4. It sends the fingerprint, key ID and relevant metadata to RecoveryGate.
+5. A trusted recovery-side collector performs the corresponding operation.
+6. RecoveryGate compares fingerprints.
+7. The system records only comparison results and approved metadata.
+
+Where available, use KMS/HSM-backed MAC operations.
+
+Do not transfer raw Secret values to the backend.
+
+Do not log credentials, certificate private keys or encryption-key material.
+
+Include:
+
+- Cluster identifier.
+- Namespace identifier.
+- Secret name.
+- Secret UID where available.
+- Secret type.
+- Selected key names.
+- Fingerprint algorithm.
+- HMAC key ID.
+- Fingerprint.
+- Collection time.
+
+Do not treat a fingerprint mismatch as proof of malicious modification. It may also indicate planned secret rotation.
+
+Use an approved rotation and change-management record to distinguish expected rotation from unexplained change.
+
+## 4.4 Encryption-key reference checks
+
+For external KMS or encryption key references:
+
+- Validate that the expected provider is configured.
+- Validate that the key identifier exists.
+- Validate that the required identity is authorised.
+- Validate key availability.
+- Validate rotation and version policy where applicable.
+
+Where appropriate, use a controlled canary ciphertext and ask the configured KMS provider to perform a decrypt operation without exposing the underlying key.
+
+Do not retrieve or store master encryption keys.
+
+A successful Secret HMAC comparison alone does not establish that an external KMS encryption key is usable.
+
+## 4.5 TLS certificate verification
+
+Inspect required TLS certificate references.
+
+Validate:
+
+- Certificate availability.
+- NotBefore.
+- NotAfter.
+- Expiry status.
+- Issuer and subject where relevant.
+- Signature algorithm.
+- Public-key type.
+- RSA minimum key size.
+- ECDSA minimum curve requirement.
+- Certificate chain validity.
+- Hostname/SAN matching where applicable.
+- Certificate and private-key correspondence using local cryptographic validation.
+
+Minimum contract policy:
+
+- RSA: 2048 bits or greater.
+- ECDSA: P-256 or a stronger approved curve.
+
+Never send private-key bytes to the backend.
+
+Certificate parsing and matching must happen in the trusted validation environment.
+
+Return metadata and validation outcomes only.
+
+## 4.6 Plaintext credential detection
+
+Inspect:
+
+- ConfigMap literal values.
+- Deployment environment variable definitions.
+- StatefulSet environment variable definitions.
+- Job and CronJob environment definitions.
+- Mounted application configuration where explicitly permitted.
+
+Detect credential-like values assigned directly as plaintext literals.
+
+Distinguish between:
+
+- env with a literal value.
+- env using secretKeyRef.
+- envFrom using a Secret.
+- envFrom using a ConfigMap.
+
+Do not classify a normal Secret reference as a plaintext password.
+
+Use conservative pattern and name-based detection.
+
+Never expose detected secret values in findings or logs.
+
+For example, report:
+
+PLAINTEXT_CREDENTIAL_SUSPECTED
+resource: deployment/api
+field: spec.containers[0].env[2].value
+matched_rule: credential-like literal assignment
+
+Do not include the actual value.
+
+## 4.7 Contract extension
+
+```yaml
+secret_lineage:
+  enabled: true
+
+  required_references:
+    - namespace: "gitea"
+      name: "gitea-db-credentials"
+      required: true
+
+  fingerprint:
+    algorithm: "HMAC-SHA256"
+    key_id: "recoverygate-fingerprint-key-v1"
+    source_comparison_required: true
+    recovery_comparison_required: true
+
+  tls:
+    verify_expiration: true
+    verify_certificate_chain: true
+    require_matching_private_key: true
+    minimum_rsa_bits: 2048
+    minimum_ecdsa_curve: "P-256"
+
+  configuration:
+    detect_plaintext_credentials: true
+    require_secret_references: true
+
+  kms:
+    verify_reference_access: true
+    canary_decryption_test: true
+
+  decision:
+    missing_required_secret_action: "REJECT"
+    fingerprint_mismatch_action: "MANUAL_REVIEW"
+    expired_certificate_action: "REJECT"
+    inaccessible_kms_key_action: "REJECT"
+    plaintext_credential_action: "REJECT"
+```
+
+All actions must be configurable through approved policies.
+
+## 4.8 Failure codes
+
+- REQUIRED_SECRET_MISSING
+- SECRET_FINGERPRINT_MISMATCH
+- HMAC_KEY_UNAVAILABLE
+- KMS_REFERENCE_INVALID
+- KMS_DECRYPTION_TEST_FAILED
+- TLS_CERTIFICATE_EXPIRED
+- TLS_CERTIFICATE_CHAIN_INVALID
+- TLS_PRIVATE_KEY_MISMATCH
+- TLS_KEY_STRENGTH_INSUFFICIENT
+- PLAINTEXT_CREDENTIAL_SUSPECTED
+- SECRET_ROTATION_UNAPPROVED
+
+# ADD-ON 5 — DETERMINISTIC ATTACK-PATH AND BLAST-RADIUS ANALYSIS
+
+File:
+
+backend/app/planning/blast_radius.py
+
+Related modules:
+
+- backend/app/planning/dependency_graph.py
+- backend/app/planning/recovery_planner.py
+- backend/app/security/rbac_auditor.py
+- backend/app/security/network_probe.py
+
+Lifecycle integration:
+
+- Stage 2: Incident impact and recovery planning.
+- Stage 3: Recovery isolation and credential remediation.
+
+## 5.1 Security problem
+
+A basic application dependency graph generally captures functional relationships.
+
+For example:
+
+Gitea depends on PostgreSQL.
+
+WordPress depends on MariaDB.
+
+However, an incident may also affect the organisation through trust and access relationships.
+
+For example:
+
+- A compromised API workload may access a database credential.
+- A ServiceAccount may have permissions beyond what its application needs.
+- Two workloads may share persistent storage.
+- A compromised service may be able to communicate with another service.
+- An exposed credential may permit access to a sibling application.
+- A compromised workload may have access to a sensitive Secret.
+
+RecoveryGate must account for these potential relationships when modelling incident impact.
+
+## 5.2 Dual-layer dependency graph
+
+Extend the existing dependency graph using a typed directed multigraph.
+
+Use NetworkX MultiDiGraph or an equivalent structure.
+
+Maintain two logical edge categories.
+
+### A. Functional dependency edges
+
+Represent application operation dependencies.
+
+Examples:
+
+Gitea --DEPENDS_ON--> PostgreSQL
+
+WordPress --DEPENDS_ON--> MariaDB
+
+API --DEPENDS_ON--> Authentication Service
+
+Object Storage Client --DEPENDS_ON--> Object Storage
+
+These edges support restoration order and operational impact analysis.
+
+### B. Trust and access edges
+
+Represent potential access relationships derived from configuration and verified observations.
+
+Examples:
+
+Workload --MOUNTS--> Secret
+
+ServiceAccount --AUTHORIZED_FOR--> Resource
+
+Workload --CAN_REACH--> Service
+
+Workload --MOUNTS--> Persistent Volume
+
+Workload --SHARES_VOLUME_WITH--> Another Workload
+
+Secret --CREDENTIAL_FOR--> Database
+
+Use clear direction and semantics for every edge.
+
+Store edge source evidence and confidence.
+
+## 5.3 Evidence sources
+
+Build relationship information from:
+
+- Kubernetes Deployments.
+- StatefulSets.
+- Pods.
+- ServiceAccounts.
+- RoleBindings.
+- ClusterRoleBindings.
+- Roles.
+- ClusterRoles.
+- Secret references.
+- PVC mounts.
+- NetworkPolicy resources.
+- Observed containment probe results.
+- Application dependency configuration.
+
+For RBAC:
+
+Record subjects, resource types, verbs, namespaces and relevant scope.
+
+For Secret references:
+
+Record which workloads are permitted or configured to consume each Secret.
+
+For persistent storage:
+
+Record which workloads mount each PVC.
+
+For network relationships:
+
+Do not infer actual communication solely from the existence of a NetworkPolicy ingress rule.
+
+Evaluate the relevant source egress, destination ingress, namespace selectors, pod selectors, ports and CNI enforcement context.
+
+Use active probe evidence where available.
+
+## 5.4 Potential attack-path analysis
+
+When an operator identifies a compromised component:
+
+1. Mark the component as compromised.
+2. Identify Secrets it can access.
+3. Identify its ServiceAccount permissions.
+4. Identify services it can potentially reach.
+5. Identify shared volumes.
+6. Identify dependent and downstream applications.
+7. Traverse relevant trust/access relationships.
+8. Record potential exposure paths.
+9. Identify applications and credentials requiring containment or review.
+
+Every path must explain the relationship evidence.
+
+Do not label a potential configuration-based path as a confirmed attacker movement path.
+
+Use evidence-confidence labels such as:
+
+- CONFIGURATION_DERIVED.
+- AUTHORIZATION_VERIFIED.
+- CONNECTIVITY_VERIFIED.
+- INFERRED.
+- UNKNOWN.
+
+## 5.5 Compromise-window taint propagation
+
+Introduce the concept of a potentially tainted recovery point.
+
+When an incident is registered, allow the operator to provide:
+
+- Earliest known compromise time.
+- Estimated compromise window.
+- Affected components.
+- Known exposed credentials.
+- Confidence in incident timing.
+
+For every backup or recovery point:
+
+Compare its creation time with the compromise window.
+
+If a recovery point was created after the estimated compromise time, mark it:
+
+TAINTED_CANDIDATE.
+
+Do not automatically describe all later backups as infected.
+
+A backup created after compromise may or may not contain malicious persistence.
+
+Likewise, a backup created before the estimated compromise time must not automatically be described as completely trusted.
+
+Maintain explicit states:
+
+- PRE_INCIDENT_CANDIDATE.
+- TAINTED_CANDIDATE.
+- UNKNOWN.
+- INVESTIGATION_REQUIRED.
+- APPROVED_FOR_RECOVERY.
+
+Only an authorised decision may approve a recovery point for use.
+
+## 5.6 Quarantine-first recovery planning
+
+Enhance the recovery planner.
+
+When a component is marked compromised:
+
+1. Identify affected services.
+2. Recommend isolation of the compromised component.
+3. Identify potentially exposed Secrets and credentials.
+4. Flag credential rotation requirements.
+5. Identify affected shared storage.
+6. Identify related recovery points.
+7. Recommend clean-room validation.
+8. Determine functional recovery dependencies.
+9. Generate an ordered recovery plan.
+10. Explain each step.
+
+Do not reconnect restored components merely because their Pods are Ready.
+
+Require the relevant mandatory security and functional validations.
+
+## 5.7 Recovery priority and order
+
+Retain business-criticality and RTO/RPO information.
+
+Combine it with:
+
+- Functional dependency.
+- Potential access exposure.
+- Credential exposure.
+- Recovery-point suitability.
+- Recovery evidence.
+- Quarantine requirements.
+
+Make recommendations explainable.
+
+Important graph-direction rule:
+
+If the edge is:
+
+Gitea --DEPENDS_ON--> PostgreSQL
+
+the operational restoration order must place PostgreSQL before Gitea.
+
+Implement and test this explicitly.
+
+Do not assume a normal topological sort automatically gives the correct recovery order.
+
+## 5.8 Graph UI extension
+
+Extend the Dependency Explorer.
+
+Display separate edge styles for:
+
+- Functional dependency.
+- Secret access.
+- RBAC authorisation.
+- Network reachability.
+- Shared storage.
+
+Allow the operator to:
+
+- Select a compromised component.
+- View potential exposure paths.
+- View affected applications.
+- View exposed credentials.
+- View recovery-point taint classifications.
+- View recommended quarantine and recovery actions.
+- Inspect evidence behind each edge.
+
+Use visual styling to distinguish verified connectivity from configuration-derived potential access.
+
+# PART Y — ADDITIONAL RECOVERY CONTRACT EXAMPLE
+
+Extend the existing Recovery Contract schema to support all new extensions without making them mandatory for every application.
+
+Example:
+
+```yaml
+contract_version: "2.0"
+
+application:
+  name: "gitea-platform"
+  criticality: "high"
+
+recovery_objectives:
+  rto_seconds: 900
+  rpo_seconds: 300
+
+pvc_forensics:
+  enabled: true
+  baseline:
+    required: true
+    policy_id: "gitea-data-v1"
+    signed_manifest_required: true
+  artifact_rules:
+    forbid_unapproved_executables: true
+    verify_git_hooks_integrity: true
+
+contract_attestation:
+  signature_required: true
+  algorithm: "Ed25519"
+  approved_key_ids:
+    - "recoverygate-admin-2026"
+  anti_replay:
+    required: true
+    nonce_ttl_seconds: 600
+    bind_restore_uid: true
+    bind_namespace_uid: true
+
+network_containment:
+  enabled: true
+  enforcement:
+    required: true
+    allowed_cni:
+      - "calico"
+      - "cilium"
+  isolation:
+    block_source_namespace_access: true
+    enforce_egress_restrictions: true
+    restrict_dns: true
+  positive_controls_required: true
+
+secret_lineage:
+  enabled: true
+  fingerprint:
+    algorithm: "HMAC-SHA256"
+    key_id: "recoverygate-fingerprint-key-v1"
+  tls:
+    verify_expiration: true
+    verify_certificate_chain: true
+    minimum_rsa_bits: 2048
+
+blast_radius:
+  enabled: true
+  inspect_service_accounts: true
+  inspect_secret_mounts: true
+  inspect_shared_volumes: true
+  inspect_network_relationships: true
+  quarantine_first: true
+  mark_post_compromise_backups: true
+```
+
+The schema must be versioned and backward-compatible with existing contracts.
+
+Implement migration and validation rules.
+
+Every feature must be individually configurable.
+
+A disabled feature must not silently claim that its checks passed.
+
+# PART Z — EXTENDED EVIDENCE REPORT
+
+Every recovery assessment must incorporate the new security evidence.
+
+Extend the existing report with:
+
+- Recovery Contract signature status.
+- Contract version and content hash.
+- Signing key ID.
+- Contract revocation status.
+- Challenge and nonce status.
+- Restore UID.
+- Namespace UID.
+- PVC forensic baseline version.
+- Merkle root.
+- Filesystem difference summary.
+- Suspicious artifact findings.
+- HMAC key ID.
+- Secret fingerprint comparison results.
+- TLS validation results.
+- KMS access/decryption test results.
+- CNI implementation and version.
+- NetworkPolicy enforcement status.
+- Lateral connectivity probe results.
+- Egress probe results.
+- DNS probe results.
+- API authorisation probe results.
+- Dependency graph snapshot hash.
+- Potential access paths.
+- Compromised-component details.
+- Recovery-point taint classifications.
+- Credential rotation requirements.
+- Final recovery decision and explanation.
+
+Every finding must include an evidence reference.
+
+Do not include plaintext Secrets, private keys, access tokens, raw authentication headers or confidential data.
+
+# PART AA — UPDATED ACCEPTANCE ENGINE
+
+The existing ACCEPT / REJECT / MANUAL REVIEW decision model must be expanded.
+
+ACCEPT:
+
+All mandatory contract requirements and required security checks have passed, the contract signature is valid, the evidence is bound to the current recovery execution, and no unresolved mandatory finding remains.
+
+REJECT:
+
+A verified mandatory condition has failed.
+
+Examples:
+
+- Contract signature mismatch.
+- Mandatory filesystem integrity failure.
+- Forbidden persistence artifact.
+- Prohibited network communication succeeds.
+- Required TLS certificate is expired.
+- Unexpectedly excessive access is confirmed.
+- Required application functionality fails.
+
+MANUAL REVIEW:
+
+A check is inconclusive, a required trusted baseline is unavailable, a test target cannot be reached, a required public key is unavailable, an unexplained Secret rotation is identified, or essential evidence is missing.
+
+Never convert UNKNOWN or ERROR into PASS.
+
+A missing optional feature must not be described as having been successfully tested.
+
+Record the exact rule that caused every decision.
+
+# PART AB — EXPANDED EXPERIMENTAL MATRIX
+
+Preserve the original 14 recovery scenarios.
+
+Add these four adversarial recovery scenarios.
+
+These are experimental hypotheses and expected behaviours, not guaranteed findings.
+
+| Scenario | Controlled fault | Baseline A: Backup status | Baseline B: Pod readiness | RecoveryGate target |
+|---|---|---|---|---|
+| 15 | Dormant web-shell-like script or modified Git hook in restored PVC | May pass | May pass if workload starts | Detect against approved baseline or volume policy |
+| 16 | Recovery Contract modified in PostgreSQL to weaken a mandatory policy | Not applicable to contract integrity | May pass | Reject invalid signature before executing the contract |
+| 17 | NetworkPolicy exists but configured CNI does not enforce isolation | May pass | May pass | Detect using positive-controlled active probes |
+| 18 | Expired TLS certificate or changed required Secret fingerprint | May pass | Depends on application behaviour | Reject or require review according to the failed validation |
+
+## Scenario 15 — Persistent-volume compromise artifact
+
+Create a controlled test copy of a known-good application volume.
+
+Introduce a prohibited script into a configured upload directory or modify a monitored Git hook.
+
+Create a backup after this change.
+
+Run the normal backup and restoration workflow.
+
+Evaluate:
+
+- Backup status.
+- Pod readiness.
+- Merkle comparison.
+- Forbidden-artifact detection.
+- Recovery decision.
+
+Expected hypothesis:
+
+A backup-status-only baseline may fail to detect the introduced persistent artifact.
+
+A Pod-readiness baseline may also fail where the application can start normally.
+
+RecoveryGate should detect the changed artifact if its path is covered by the approved baseline and configured forensic rules.
+
+Do not claim that arbitrary dormant malware is detected.
+
+## Scenario 16 — Recovery Contract tampering
+
+Create and approve a signed contract.
+
+Modify its security requirements in PostgreSQL without producing a new valid signature.
+
+Attempt to trigger a recovery workflow.
+
+Evaluate:
+
+- Contract verification.
+- Worker-side verification.
+- Rejection reason.
+- Audit record.
+- Evidence output.
+
+Expected hypothesis:
+
+The worker refuses to execute the modified contract.
+
+## Scenario 17 — Broken network containment
+
+Create a test recovery namespace.
+
+Deploy a compatible CNI.
+
+Configure expected isolation.
+
+Create controlled canary and egress destinations.
+
+Introduce a deliberate policy-enforcement failure in the lab.
+
+Run containment probes.
+
+Evaluate:
+
+- Policy configuration.
+- CNI support.
+- Probe-path positive controls.
+- Lateral communication.
+- Egress access.
+- DNS restrictions.
+- API authorisation.
+
+Expected hypothesis:
+
+A configuration-only inspection can miss ineffective enforcement.
+
+The active probe should identify the failure when the test path and controls are valid.
+
+## Scenario 18 — Secret or TLS lineage failure
+
+Create a known-good application configuration.
+
+Run a readiness drill and calculate the source fingerprints.
+
+Restore the application into the recovery environment.
+
+Introduce one controlled fault at a time:
+
+- Missing required Secret.
+- Modified test Secret value.
+- Unapproved certificate replacement.
+- Expired TLS certificate.
+- Missing KMS reference.
+- Plaintext credential literal in a test manifest.
+
+Evaluate:
+
+- HMAC fingerprint comparison.
+- Certificate validation.
+- KMS check.
+- Credential configuration analysis.
+- Final recovery decision.
+
+Expected hypothesis:
+
+Backup status and simple Pod readiness may not reveal every application security or identity-lineage issue.
+
+The actual result must be measured separately for every fault.
+
+# PART AC — RESEARCH EVALUATION REQUIREMENTS
+
+Do not predeclare that Baselines A and B fail 100% of adversarial scenarios.
+
+Run the experiments and record observations.
+
+Use a predefined ground truth for each controlled fault.
+
+Measure:
+
+1. Detection rate for injected conditions covered by an enabled check.
+2. False acceptance rate.
+3. False rejection rate.
+4. Inconclusive decision rate.
+5. PVC scan duration.
+6. Merkle baseline-generation duration.
+7. Contract verification overhead.
+8. Network probe duration.
+9. Secret fingerprint verification overhead.
+10. Blast-radius computation time.
+11. Additional CPU and memory usage.
+12. Evidence-generation overhead.
+
+Compare the original platform against the extended platform where practical.
+
+Perform ablation tests by disabling one security extension at a time.
+
+For each experiment, report:
+
+- Scenario.
+- Initial environment.
+- Injected condition.
+- Expected outcome.
+- Actual result.
+- Baseline A result.
+- Baseline B result.
+- RecoveryGate result.
+- Detection explanation.
+- Time overhead.
+- Limitations.
+
+Do not fabricate results.
+
+Do not report a 100% detection rate unless actual repeated experiments support it, and clearly state the number and scope of tested cases.
+
+# PART AD — IMPLEMENTATION PRIORITY AND SCOPE CONTROL
+
+These add-ons significantly increase the engineering scope.
+
+Preserve the existing RecoveryGate core implementation as the first priority.
+
+Use the following implementation order.
+
+Priority 1 — Essential integrity and trust foundations:
+
+1. Contract signatures.
+2. Worker-side signature verification.
+3. Anti-replay challenge binding.
+4. PVC baseline generation.
+5. PVC forensic inspection and comparison.
+
+Priority 2 — Additional recovery security validation:
+
+6. Secret and TLS lineage checks.
+7. Network containment probing with positive controls.
+8. Expanded security evidence reporting.
+
+Priority 3 — Advanced incident intelligence:
+
+9. Dual-layer dependency graph.
+10. RBAC and credential access relationships.
+11. Potential attack-path analysis.
+12. Compromise-window recovery-point tainting.
+13. Quarantine-first recovery planning.
+
+Do not abandon the end-to-end backup and restoration workflow to implement these extensions.
+
+The following must remain functional throughout:
+
+- Application registration.
+- Recovery Contract management.
+- Actual backup creation.
+- Isolated restoration.
+- Application validation.
+- RTO/RPO measurement.
+- Evidence generation.
+
+Implement the extensions incrementally, with integration tests.
+
+For every extension:
+
+1. Inspect the existing code.
+2. Propose the design.
+3. Identify files that will change.
+4. Explain permissions required.
+5. Define expected security boundaries.
+6. Implement the smallest working version.
+7. Run unit tests.
+8. Run integration tests in the disposable lab.
+9. Record actual results.
+10. Update the architecture and threat model.
+
+# PART AE — ADDITIONAL SECURITY AND IMPLEMENTATION RULES
+
+1. Never mount production data into a development scanner.
+2. Never execute suspicious scripts or discovered binaries.
+3. Do not automatically delete discovered artifacts.
+4. Do not expose Kubernetes Secret values to PostgreSQL.
+5. Do not keep contract signing private keys in PostgreSQL.
+6. Do not store HMAC keys with their fingerprints.
+7. Do not retrieve actual Kubernetes Secret contents during API-authorisation tests.
+8. Do not send probes to public organisations or arbitrary Internet destinations.
+9. Use controlled and explicitly authorised test endpoints.
+10. Do not assume a NetworkPolicy object proves effective enforcement.
+11. Do not treat a timeout alone as proof of network isolation.
+12. Use positive controls in containment tests.
+13. Do not describe a configuration-derived relationship as a confirmed attack path.
+14. Do not automatically classify all post-compromise backups as infected.
+15. Preserve raw evidence and document limitations.
+16. Keep all fault injection inside disposable, authorised environments.
+17. Use human approval for recovery decisions with destructive or production impact.
+
+# FINAL EXTENSION OBJECTIVE
+
+With these five extensions, RecoveryGate should move beyond conventional recovery-job monitoring and basic application health checking.
+
+The extended platform should be able to:
+
+- Identify suspicious modifications within restored persistent volumes.
+- Verify the integrity and approval of recovery policies.
+- Bind recovery evidence to the actual restoration execution.
+- Test whether recovery network isolation is genuinely enforced.
+- Verify Secret, certificate and encryption-key lineage.
+- Identify potential privilege and credential exposure paths.
+- Classify potentially tainted recovery points.
+- Recommend quarantine and credential-rotation actions.
+- Produce reproducible, cryptographically protected recovery evidence.
+
+The central research direction is:
+
+"An evidence-driven, contract-based framework for adversarially resilient application recovery, combining persistent-state integrity assessment, cryptographic recovery-policy attestation, active containment validation, secret lineage verification and dependency-aware blast-radius analysis."
+
+Treat this as an engineering and research hypothesis that must be evaluated against established tools and reproducible experiments.
+
+Do not claim novelty simply because these capabilities are combined.
+
+Identify overlaps with existing products and research, and specify which integration or evaluation contribution is genuinely distinctive.
+
+Implement this addendum as an extension to the existing RecoveryGate system, not as a separate project.
