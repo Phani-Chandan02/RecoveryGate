@@ -6,14 +6,15 @@ set -euo pipefail
 
 # Inside a kind container on Docker Desktop, host.docker.internal:9000 reaches host MinIO,
 # or attach MinIO to the kind Docker network and use http://recoverygate-minio:9000.
-MINIO_ENDPOINT="${MINIO_ENDPOINT:-http://host.docker.internal:9000}"
-MINIO_ACCESS_KEY="${MINIO_ACCESS_KEY:-minio_admin}"
-MINIO_SECRET_KEY="${MINIO_SECRET_KEY:-changeme}"
+MINIO_ENDPOINT="${MINIO_ENDPOINT:-http://recoverygate-minio:9000}"
+MINIO_PUBLIC_URL="${MINIO_PUBLIC_URL:-http://127.0.0.1:9000}"
+MINIO_ACCESS_KEY="${MINIO_ACCESS_KEY:?MINIO_ACCESS_KEY must be set}"
+MINIO_SECRET_KEY="${MINIO_SECRET_KEY:?MINIO_SECRET_KEY must be set}"
 VELERO_BUCKET="${MINIO_BUCKET:-velero}"
 VELERO_NAMESPACE="${VELERO_NAMESPACE:-velero}"
 
 echo "=== Installing Velero ==="
-echo "MinIO endpoint: $MINIO_ENDPOINT"
+echo "MinIO endpoint: $MINIO_ENDPOINT (publicUrl: $MINIO_PUBLIC_URL)"
 echo "Bucket: $VELERO_BUCKET"
 
 CREDS_FILE=$(mktemp)
@@ -27,11 +28,11 @@ EOF
 
 velero install \
   --provider aws \
-  --plugins velero/velero-plugin-for-aws:v1.9.0 \
+  --plugins velero/velero-plugin-for-aws:v1.14.5 \
   --bucket "$VELERO_BUCKET" \
   --secret-file "$CREDS_FILE" \
   --backup-location-config \
-    region=minio,s3ForcePathStyle=true,s3Url="$MINIO_ENDPOINT" \
+    region=minio,s3ForcePathStyle=true,s3Url="$MINIO_ENDPOINT",publicUrl="$MINIO_PUBLIC_URL" \
   --namespace "$VELERO_NAMESPACE" \
   --use-volume-snapshots=false \
   --use-node-agent \

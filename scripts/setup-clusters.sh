@@ -23,6 +23,15 @@ kind get kubeconfig --name recoverygate-source > infrastructure/kubernetes/sourc
 kind get kubeconfig --name recoverygate-recovery > infrastructure/recovery-environment/kubeconfig.yaml
 
 echo ""
+echo "--- Configuring local PV StorageClass for Velero FS backup ---"
+kubectl --kubeconfig infrastructure/kubernetes/source-cluster/kubeconfig.yaml annotate sc standard defaultVolumeType=local --overwrite
+kubectl --kubeconfig infrastructure/recovery-environment/kubeconfig.yaml annotate sc standard defaultVolumeType=local --overwrite
+
+echo ""
+echo "--- Connecting MinIO to kind network (if running) ---"
+docker network connect kind recoverygate-minio 2>/dev/null || true
+
+echo ""
 echo "--- Verifying clusters ---"
 kubectl --kubeconfig infrastructure/kubernetes/source-cluster/kubeconfig.yaml get nodes
 kubectl --kubeconfig infrastructure/recovery-environment/kubeconfig.yaml get nodes

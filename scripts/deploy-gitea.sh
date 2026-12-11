@@ -14,18 +14,31 @@ echo "=== Deploying Gitea + PostgreSQL to source cluster ==="
 helm repo add gitea-charts https://dl.gitea.com/charts/
 helm repo update
 
-# Deploy
+GITEA_ADMIN_USER="${GITEA_ADMIN_USER:-rgadmin}"
+GITEA_ADMIN_PASSWORD="${GITEA_ADMIN_PASSWORD:?GITEA_ADMIN_PASSWORD must be set}"
+GITEA_PG_PASSWORD="${GITEA_PG_PASSWORD:?GITEA_PG_PASSWORD must be set}"
+
+# Deploy single-instance Gitea + PostgreSQL with local PVCs
 helm upgrade --install gitea gitea-charts/gitea \
   --namespace gitea \
   --create-namespace \
-  --set gitea.admin.username=recoverygate-admin \
-  --set gitea.admin.password=RecoveryGate2024! \
-  --set gitea.admin.email=admin@recoverygate.local \
+  --set "gitea.admin.username=${GITEA_ADMIN_USER}" \
+  --set "gitea.admin.password=${GITEA_ADMIN_PASSWORD}" \
+  --set gitea.admin.email=rgadmin@recoverygate.org \
+  --set postgresql-ha.enabled=false \
   --set postgresql.enabled=true \
+  --set "postgresql.global.postgresql.auth.password=${GITEA_PG_PASSWORD}" \
+  --set postgresql.global.postgresql.auth.database=gitea \
+  --set postgresql.global.postgresql.auth.username=gitea \
+  --set postgresql.primary.persistence.enabled=true \
+  --set postgresql.primary.persistence.size=2Gi \
+  --set valkey-cluster.enabled=false \
+  --set valkey.enabled=false \
   --set persistence.enabled=true \
   --set persistence.size=2Gi \
+  --set test.enabled=false \
   --wait \
-  --timeout=300s
+  --timeout=420s
 
 echo ""
 echo "=== Waiting for Gitea to be ready ==="
@@ -44,7 +57,7 @@ sleep 5
 # Create a test repository
 curl -s -X POST "http://localhost:3001/api/v1/user/repos" \
   -H "Content-Type: application/json" \
-  -u "recoverygate-admin:RecoveryGate2024!" \
+  -u "${GITEA_ADMIN_USER}:${GITEA_ADMIN_PASSWORD}" \
   -d '{"name":"test-repository","description":"RecoveryGate test repository","private":false,"auto_init":true}' \
   | python3 -m json.tool
 
