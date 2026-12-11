@@ -226,8 +226,8 @@ It **is** a contract-driven recovery readiness, planning and assurance layer tha
 | Repository + specification | ✅ Done |
 | Design documentation (`PRD`, `ARCHITECTURE`, `THREAT_MODEL`, `RECOVERY_CONTRACT`, `EXPERIMENTAL_METHODOLOGY`, `API_DESIGN`, `DEVELOPMENT_ROADMAP`) | ✅ Done |
 | Foundation scaffold (FastAPI + Alembic + React/TS + CI checks) | ✅ Verified (Docker runtime & K8s cluster PoC pending) |
-| Infrastructure proof of concept (kind + MinIO + Velero + Gitea) | 🔲 Next gate |
-| Backend core | 🔲 Not started |
+| Infrastructure proof of concept (kind + MinIO + Velero + Gitea) | 🔲 Blocked on Docker Desktop & K8s CLI install |
+| Backend core (19-table DB, Auth/RBAC, Apps/Deps, Contract v1/v2 + Ed25519 Attestation) | 🔄 Mostly Done *(20 tests passing; Velero sync & live Postgres apply pending PoC)* |
 | Recovery worker | 🔲 Not started |
 | Validation engine | 🔲 Not started |
 | Frontend operational pages | 🔲 Scaffold shell only |

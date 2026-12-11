@@ -15,6 +15,7 @@ class Settings(BaseSettings):
     # API
     API_ENV: str = "development"
     SECRET_KEY: str = "CHANGE_ME"
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
     ALLOWED_ORIGINS: list[str] = ["http://localhost:5173"]
 
     # PostgreSQL
@@ -66,6 +67,7 @@ class Settings(BaseSettings):
     # Contract signing (separate key)
     CONTRACT_SIGNING_KEY_PATH: str = "./keys/contract_signing.key"
     CONTRACT_SIGNING_KEY_ID: str = "recoverygate-contract-v1"
+    CONTRACT_PUBLIC_KEYS_DIR: str = "./keys"
 
     # HMAC fingerprinting (Add-On 4)
     HMAC_FINGERPRINT_KEY_PATH: str = "./keys/hmac_fingerprint.key"

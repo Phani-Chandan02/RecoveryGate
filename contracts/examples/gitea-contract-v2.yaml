@@ -1,0 +1,122 @@
+# Gitea Recovery Contract — Example v2.0 (with Adversarial Extensions)
+contract_version: "2.0"
+
+application:
+  name: "gitea-platform"
+  description: "Gitea Git hosting with PostgreSQL backend and adversarial assurance"
+  criticality: "high"
+
+recovery_objectives:
+  rto_seconds: 900
+  rpo_seconds: 300
+
+components:
+  - name: "postgres"
+    type: "database"
+    criticality: "critical"
+    namespace: "gitea"
+    image_reference: "postgres:16-alpine"
+
+  - name: "gitea"
+    type: "application"
+    criticality: "high"
+    namespace: "gitea"
+    image_reference: "gitea/gitea:1.21"
+    depends_on:
+      - "postgres"
+
+storage:
+  required:
+    - name: "gitea-data"
+      namespace: "gitea"
+      required: true
+    - name: "postgres-data"
+      namespace: "gitea"
+      required: true
+
+functional_checks:
+  - id: "login"
+    type: "http_workflow"
+    description: "Gitea user login via API"
+    required: true
+
+  - id: "repository_access"
+    type: "repository_validation"
+    description: "List user repositories via Gitea API"
+    required: true
+
+  - id: "repository_clone"
+    type: "git_operation"
+    description: "Clone a known test repository"
+    required: true
+
+data_integrity:
+  database_checks: true
+  repository_integrity: true
+  expected_min_repositories: 1
+
+security:
+  approved_image_required: true
+  enforce_non_root: true
+  require_network_policy: true
+  trivy_scan: true
+  cosign_verify: false
+
+evidence:
+  capture_restore_duration: true
+  capture_recovery_point: true
+  generate_signed_report: true
+
+pvc_forensics:
+  enabled: true
+  baseline:
+    required: true
+    policy_id: "gitea-data-v1"
+    signed_manifest_required: true
+  artifact_rules:
+    forbid_unapproved_executables: true
+    verify_git_hooks_integrity: true
+
+contract_attestation:
+  signature_required: true
+  algorithm: "Ed25519"
+  approved_key_ids:
+    - "recoverygate-contract-v1"
+  anti_replay:
+    required: true
+    nonce_ttl_seconds: 600
+    bind_restore_uid: true
+    bind_namespace_uid: true
+
+network_containment:
+  enabled: true
+  enforcement:
+    required: true
+    allowed_cni:
+      - "calico"
+      - "cilium"
+  isolation:
+    block_source_namespace_access: true
+    enforce_egress_restrictions: true
+    restrict_dns: true
+    restrict_kubernetes_api_access: true
+  positive_controls_required: true
+
+secret_lineage:
+  enabled: true
+  fingerprint:
+    algorithm: "HMAC-SHA256"
+    key_id: "recoverygate-fingerprint-key-v1"
+  tls:
+    verify_expiration: true
+    verify_certificate_chain: true
+    minimum_rsa_bits: 2048
+
+blast_radius:
+  enabled: true
+  inspect_service_accounts: true
+  inspect_secret_mounts: true
+  inspect_shared_volumes: true
+  inspect_network_relationships: true
+  quarantine_first: true
+  mark_post_compromise_backups: true
