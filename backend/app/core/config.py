@@ -1,22 +1,31 @@
 """Application configuration using Pydantic Settings."""
 from __future__ import annotations
 
+import json
+
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=(".env", "../.env"),
         env_file_encoding="utf-8",
         case_sensitive=True,
+        extra="ignore",
     )
 
     # API
     API_ENV: str = "development"
     SECRET_KEY: str = "CHANGE_ME"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
-    ALLOWED_ORIGINS: list[str] = ["http://localhost:5173"]
+    ALLOWED_ORIGINS: str | list[str] = ["http://localhost:5173"]
+
+    @property
+    def allowed_origins_list(self) -> list[str]:
+        if isinstance(self.ALLOWED_ORIGINS, list):
+            return self.ALLOWED_ORIGINS
+        return [o.strip() for o in self.ALLOWED_ORIGINS.split(",") if o.strip()]
 
     # PostgreSQL
     POSTGRES_HOST: str = "localhost"
@@ -49,10 +58,13 @@ class Settings(BaseSettings):
     # Kubernetes
     RECOVERY_KUBECONFIG: str = "./infrastructure/recovery-environment/kubeconfig.yaml"
     SOURCE_KUBECONFIG: str = "./infrastructure/kubernetes/source-cluster/kubeconfig.yaml"
+    RECOVERY_CLUSTER_ID: str = "kind-recoverygate-recovery"
+    KUBECTL_BINARY: str = "kubectl"
 
     # Velero
     VELERO_NAMESPACE: str = "velero"
     VELERO_BACKUP_STORAGE_LOCATION: str = "default"
+    VELERO_BINARY: str = "velero"
 
     # MinIO
     MINIO_ENDPOINT: str = "http://localhost:9000"
@@ -84,7 +96,11 @@ class Settings(BaseSettings):
     @classmethod
     def parse_origins(cls, v: str | list[str]) -> list[str]:
         if isinstance(v, str):
-            return [origin.strip() for origin in v.split(",")]
+            stripped = v.strip()
+            if stripped.startswith("["):
+                loaded = json.loads(stripped)
+                return [str(origin).strip() for origin in loaded]
+            return [origin.strip() for origin in stripped.split(",") if origin.strip()]
         return v
 
 

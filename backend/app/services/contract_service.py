@@ -37,6 +37,10 @@ def load_trusted_contract_keys() -> PublicKeyRegistry:
     """Load trusted Ed25519 contract public keys from configured filesystem paths."""
     registry = PublicKeyRegistry()
     key_dir = Path(settings.CONTRACT_PUBLIC_KEYS_DIR)
+    if not key_dir.is_dir() and not key_dir.is_absolute():
+        repo_candidate = Path(__file__).resolve().parents[3] / key_dir
+        if repo_candidate.is_dir():
+            key_dir = repo_candidate
     pub_file = key_dir / "contract_signing.pub"
     if pub_file.is_file():
         registry.register_file(settings.CONTRACT_SIGNING_KEY_ID, pub_file)

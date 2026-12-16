@@ -127,6 +127,7 @@ def verify_contract_attestation(
     rollback_authorized: bool = False,
     expires_at: datetime | None = None,
     now: datetime | None = None,
+    require_signature: bool = True,
 ) -> ContractVerificationResult:
     """Independently verify contract integrity, status, and Ed25519 signature.
 
@@ -177,6 +178,15 @@ def verify_contract_attestation(
             failure_code="CONTRACT_SIGNATURE_MISMATCH",
             recomputed_hash=recomputed_hash,
             message="Recomputed canonical contract hash does not match stored hash.",
+        )
+
+    if not require_signature and not signature_b64:
+        return ContractVerificationResult(
+            verified=True,
+            decision_override=None,
+            failure_code=None,
+            recomputed_hash=recomputed_hash,
+            message="Contract integrity and lifecycle verified (signature not required).",
         )
 
     if not signature_b64 or not signer_key_id:

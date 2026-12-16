@@ -14,7 +14,9 @@ from app.schemas.application import (
     DependencyEdgeResponse,
     DependencyGraphResponse,
 )
-from app.services import application_service
+from app.schemas.recovery import BackupCreateRequest, RecoveryPointResponse
+from app.services import application_service, recovery_service
+from app.services.recovery_service import RecoveryProviderDep
 
 router = APIRouter()
 
@@ -96,3 +98,60 @@ async def get_dependency_graph(
     _user: ViewerUser,
 ) -> DependencyGraphResponse:
     return await application_service.get_dependency_graph(db, app_id)
+
+
+@router.post(
+    "/{app_id}/backups/sync",
+    response_model=list[RecoveryPointResponse],
+    summary="Synchronize recovery points for an application from the RecoveryProvider",
+)
+async def sync_application_recovery_points(
+    app_id: uuid.UUID,
+    db: DbSession,
+    current_user: OperatorUser,
+    provider: RecoveryProviderDep,
+) -> list[RecoveryPointResponse]:
+    points = await recovery_service.sync_recovery_points(
+        db,
+        app_id,
+        actor_id=current_user.id,
+        provider=provider,
+    )
+    return [RecoveryPointResponse.model_validate(rp) for rp in points]
+
+
+@router.post(
+    "/{app_id}/backups",
+    response_model=RecoveryPointResponse,
+    status_code=201,
+    summary="Create an on-demand Velero backup for an application",
+)
+async def create_application_backup(
+    app_id: uuid.UUID,
+    payload: BackupCreateRequest,
+    db: DbSession,
+    current_user: OperatorUser,
+    provider: RecoveryProviderDep,
+) -> RecoveryPointResponse:
+    rp = await recovery_service.trigger_backup(
+        db,
+        app_id,
+        payload,
+        actor_id=current_user.id,
+        provider=provider,
+    )
+    return RecoveryPointResponse.model_validate(rp)
+
+
+@router.get(
+    "/{app_id}/recovery-points",
+    response_model=list[RecoveryPointResponse],
+    summary="List recovery points belonging to an application",
+)
+async def list_application_recovery_points(
+    app_id: uuid.UUID,
+    db: DbSession,
+    _user: ViewerUser,
+) -> list[RecoveryPointResponse]:
+    points = await recovery_service.list_recovery_points(db, application_id=app_id)
+    return [RecoveryPointResponse.model_validate(rp) for rp in points]

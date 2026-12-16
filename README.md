@@ -86,7 +86,11 @@ uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 ### 6. Start the recovery worker
 
 ```bash
+# Linux / macOS / WSL2 / Docker:
 rq worker --url redis://localhost:6379/0 recoverygate-drills
+
+# Windows (uses WindowsSimpleWorker with TimerDeathPenalty):
+python -m app.workers.recovery_worker
 ```
 
 ### 7. Start the frontend
@@ -225,10 +229,10 @@ It **is** a contract-driven recovery readiness, planning and assurance layer tha
 |---|---|
 | Repository + specification | ✅ Done |
 | Design documentation (`PRD`, `ARCHITECTURE`, `THREAT_MODEL`, `RECOVERY_CONTRACT`, `EXPERIMENTAL_METHODOLOGY`, `API_DESIGN`, `DEVELOPMENT_ROADMAP`) | ✅ Done |
-| Foundation scaffold (FastAPI + Alembic + React/TS + CI checks) | ✅ Verified (Docker runtime & K8s cluster PoC pending) |
-| Infrastructure proof of concept (kind + MinIO + Velero + Gitea) | ✅ Verified (cross-cluster backup `26.41s`, workflow-complete RTO `98.84s`; [PoC Report](experiments/reports/poc-velero-gitea-report.md)) |
-| Backend core (19-table DB, Auth/RBAC, Apps/Deps, Contract v1/v2 + Ed25519 Attestation) | 🔄 Mostly Done *(20 tests passing; Velero sync & live Postgres apply pending PoC)* |
-| Recovery worker | 🔲 Not started |
+| Foundation scaffold (FastAPI + Alembic + React/TS + Docker services) | ✅ Done *(PostgreSQL 16 + Redis 7 + MinIO running; migrations `0001`–`0002` applied)* |
+| Infrastructure proof of concept (kind + MinIO + Velero + Gitea) | ✅ Done *(Cross-cluster backup `26.41s`, workflow-complete RTO `98.84s`; [PoC Report](experiments/reports/poc-velero-gitea-report.md)) |
+| Backend core (19-table DB, Auth/RBAC, Apps/Deps, Contract v1/v2 + Ed25519 Attestation, Recovery Points sync) | ✅ Done *(Verified with Alembic PostgreSQL schema and REST integration tests)* |
+| Recovery worker (`VeleroProvider` + Redis/RQ orchestrator, concurrency locks, retries, cancellation, cleanup) | ✅ Done *(31/31 tests passing; live cross-cluster RQ drill `77s` RTO -> `MANUAL_REVIEW` pending Prompt 5 validators)* |
 | Validation engine | 🔲 Not started |
 | Frontend operational pages | 🔲 Scaffold shell only |
 | Adversarial extensions (Part X) | 🔲 Not started |

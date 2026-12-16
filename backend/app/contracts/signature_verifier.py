@@ -29,22 +29,6 @@ def verify_contract_before_execution(
     sig_required = bool(attestation_cfg.get("signature_required", False))
     approved_key_ids = attestation_cfg.get("approved_key_ids") or None
 
-    if not sig_required and not signature_b64:
-        # Unsigned contracts allowed only when attestation is explicitly disabled.
-        from app.contracts.contract_attestation import (
-            canonicalize_contract,
-            compute_content_hash,
-        )
-
-        recomputed = compute_content_hash(canonicalize_contract(contract_content))
-        return ContractVerificationResult(
-            verified=True,
-            decision_override=None,
-            failure_code=None,
-            recomputed_hash=recomputed,
-            message="Contract attestation not required for this contract version.",
-        )
-
     return verify_contract_attestation(
         contract_content=contract_content,
         expected_content_hash=expected_content_hash,
@@ -57,4 +41,5 @@ def verify_contract_before_execution(
         latest_approved_version=latest_approved_version,
         rollback_authorized=rollback_authorized,
         expires_at=expires_at,
+        require_signature=sig_required,
     )
