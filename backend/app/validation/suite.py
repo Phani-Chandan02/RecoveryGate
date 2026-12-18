@@ -11,7 +11,7 @@ from app.contracts.contract_engine import (
     evaluate_acceptance_decision,
 )
 from app.contracts.schemas import RecoveryContractDocument
-from app.models.security import PvcBaseline
+from app.models.security import PvcBaseline, SecretFingerprint
 from app.security.cosign_verifier import CosignRunner, verify_images_with_cosign
 from app.security.k8s_security_validator import (
     validate_approved_images,
@@ -20,6 +20,7 @@ from app.security.k8s_security_validator import (
     validate_security_contexts,
 )
 from app.security.pvc_forensics import PvcInspectorFn, validate_pvc_forensics
+from app.security.secret_lineage import KmsVerifierFn, validate_secret_lineage
 from app.security.trivy_scanner import TrivyRunner, scan_images_with_trivy
 from app.validation.base import K8sClusterClient, K8sQueryError, ValidatorFinding
 from app.validation.database_validator import validate_postgresql_integrity
@@ -135,7 +136,6 @@ def _evaluate_extension_placeholders(
     extension_categories = {
         "attestation",
         "network_containment",
-        "secret_lineage",
         "blast_radius",
     }
     for chk in plan.checks:
@@ -195,6 +195,9 @@ def run_drill_validation_suite(
     pvc_baselines: list[PvcBaseline] | None = None,
     baseline_key_registry: PublicKeyRegistry | None = None,
     pvc_inspector: PvcInspectorFn | None = None,
+    secret_fingerprints: list[SecretFingerprint] | None = None,
+    hmac_key_material: tuple[bytes, str] | None = None,
+    kms_verifier: KmsVerifierFn | None = None,
 ) -> ValidationSuiteOutput:
     """Execute full application + security validation suite and evaluate decision."""
     findings: list[ValidatorFinding] = []
@@ -285,6 +288,18 @@ def run_drill_validation_suite(
         inspector=pvc_inspector,
     )
     findings.append(pvc_finding)
+    findings.append(
+        validate_secret_lineage(
+            recovery_client,
+            target_namespace=target_namespace,
+            source_namespace=source_namespace,
+            contract=contract_doc,
+            source_client=source_client,
+            baseline_fingerprints=secret_fingerprints,
+            hmac_key_material=hmac_key_material,
+            kms_verifier=kms_verifier,
+        )
+    )
     findings.extend(
         _evaluate_extension_placeholders(
             assessment_plan,

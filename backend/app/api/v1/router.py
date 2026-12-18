@@ -11,6 +11,7 @@ from app.api.v1.endpoints import (
     pvc_baselines,
     recovery_points,
     reports,
+    secret_lineage,
 )
 
 api_router = APIRouter()
@@ -21,6 +22,9 @@ api_router.include_router(applications.router, prefix="/applications", tags=["Ap
 api_router.include_router(contracts.router, prefix="/contracts", tags=["Recovery Contracts"])
 api_router.include_router(
     pvc_baselines.router, prefix="/pvc-baselines", tags=["PVC Forensics Baselines"]
+)
+api_router.include_router(
+    secret_lineage.router, prefix="/secret-fingerprints", tags=["Secret Lineage"]
 )
 api_router.include_router(
     recovery_points.router, prefix="/recovery-points", tags=["Recovery Points"]

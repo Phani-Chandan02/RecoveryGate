@@ -6,6 +6,10 @@ import uuid
 from fastapi import APIRouter, status
 
 from app.api.v1.endpoints.pvc_baselines import RecoveryK8sClientDep
+from app.api.v1.endpoints.secret_lineage import (
+    HmacKeyMaterialDep,
+    SourceSecretK8sClientDep,
+)
 from app.core.security import DbSession, OperatorUser, SecurityEngineerUser, ViewerUser
 from app.schemas.application import (
     ApplicationCreate,
@@ -17,7 +21,13 @@ from app.schemas.application import (
 )
 from app.schemas.pvc_forensics import PvcBaselineCreateRequest, PvcBaselineResponse
 from app.schemas.recovery import BackupCreateRequest, RecoveryPointResponse
-from app.services import application_service, pvc_forensics_service, recovery_service
+from app.schemas.secret_lineage import SecretFingerprintResponse, SecretFingerprintSyncRequest
+from app.services import (
+    application_service,
+    pvc_forensics_service,
+    recovery_service,
+    secret_lineage_service,
+)
 from app.services.recovery_service import RecoveryProviderDep
 
 router = APIRouter()
@@ -194,3 +204,41 @@ async def list_application_pvc_baselines(
 ) -> list[PvcBaselineResponse]:
     rows = await pvc_forensics_service.list_pvc_baselines(db, app_id)
     return [PvcBaselineResponse.model_validate(r) for r in rows]
+
+
+@router.post(
+    "/{app_id}/secret-fingerprints/sync",
+    response_model=list[SecretFingerprintResponse],
+    summary="Collect and store non-secret HMAC-SHA256 Secret fingerprints from source cluster",
+)
+async def sync_application_secret_fingerprints(
+    app_id: uuid.UUID,
+    payload: SecretFingerprintSyncRequest,
+    db: DbSession,
+    current_user: SecurityEngineerUser,
+    source_client: SourceSecretK8sClientDep,
+    hmac_key: HmacKeyMaterialDep,
+) -> list[SecretFingerprintResponse]:
+    rows = await secret_lineage_service.sync_source_secret_fingerprints(
+        db,
+        app_id,
+        payload,
+        actor_id=current_user.id,
+        source_client=source_client,
+        hmac_key_material=hmac_key,
+    )
+    return [SecretFingerprintResponse.model_validate(r) for r in rows]
+
+
+@router.get(
+    "/{app_id}/secret-fingerprints",
+    response_model=list[SecretFingerprintResponse],
+    summary="List stored Secret HMAC-SHA256 fingerprint lineage metadata",
+)
+async def list_application_secret_fingerprints(
+    app_id: uuid.UUID,
+    db: DbSession,
+    _user: ViewerUser,
+) -> list[SecretFingerprintResponse]:
+    rows = await secret_lineage_service.list_secret_fingerprints(db, app_id)
+    return [SecretFingerprintResponse.model_validate(r) for r in rows]

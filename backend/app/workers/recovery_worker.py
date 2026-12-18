@@ -36,7 +36,7 @@ from app.models.recovery import (
     RecoveryPoint,
     ValidationResult,
 )
-from app.models.security import AttestationChallenge, PvcBaseline
+from app.models.security import AttestationChallenge, PvcBaseline, SecretFingerprint
 from app.models.user import AuditLog
 from app.recovery.provider import (
     RecoveryPermanentError,
@@ -47,6 +47,7 @@ from app.recovery.provider import (
     WorkloadReadinessResult,
 )
 from app.recovery.velero_provider import VeleroProvider
+from app.security.secret_lineage import load_hmac_fingerprint_key
 from app.services.contract_service import load_trusted_contract_keys
 from app.services.evidence_service import persist_signed_report_sync
 from app.services.pvc_forensics_service import load_trusted_baseline_keys
@@ -916,6 +917,15 @@ def run_recovery_drill(
                     .scalars()
                     .all()
                 )
+                secret_baselines = list(
+                    db.execute(
+                        select(SecretFingerprint).where(
+                            SecretFingerprint.application_id == app.id
+                        )
+                    )
+                    .scalars()
+                    .all()
+                )
                 baseline_registry = load_trusted_baseline_keys().merge(active_keys)
 
                 pre_val_rto = max(0, int(time.monotonic() - drill_mono_start))
@@ -940,6 +950,8 @@ def run_recovery_drill(
                     "application_id": str(app.id),
                     "pvc_baselines": pvc_baselines,
                     "baseline_key_registry": baseline_registry,
+                    "secret_fingerprints": secret_baselines,
+                    "hmac_key_material": load_hmac_fingerprint_key(),
                 }
                 for ext_k, ext_v in optional_ext_kwargs.items():
                     if accepts_var_kw or ext_k in sig_params:
