@@ -37,6 +37,7 @@ from app.schemas.recovery import (
     DrillResponse,
     DrillResultsResponse,
     RecoveryMetricResponse,
+    RecoveryPointApproveRequest,
     ValidationResultResponse,
 )
 from app.services.application_service import get_application_or_404
@@ -284,6 +285,29 @@ async def get_recovery_point_or_404(
             detail=f"RecoveryPoint {recovery_point_id} not found",
         )
     return rp
+
+
+async def approve_recovery_point(
+    db: AsyncSession,
+    recovery_point_id: uuid.UUID,
+    payload: RecoveryPointApproveRequest,
+    *,
+    actor_id: uuid.UUID | None,
+) -> RecoveryPoint:
+    """Explicitly approve a recovery point for incident recovery (AGENTS.md Rule 10)."""
+    rp = await get_recovery_point_or_404(db, recovery_point_id)
+    previous = rp.taint_status
+    rp.taint_status = "APPROVED_FOR_RECOVERY"
+    await record_audit_log(
+        db,
+        user_id=actor_id,
+        action="recovery_point_approved",
+        resource_type="recovery_point",
+        resource_id=str(rp.id),
+        context={"previous_taint_status": previous, "reason": payload.reason},
+    )
+    await db.commit()
+    return await get_recovery_point_or_404(db, rp.id)
 
 
 async def enqueue_recovery_drill(

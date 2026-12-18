@@ -17,6 +17,10 @@ class BackupCreateRequest(BaseModel):
     wait: bool = True
 
 
+class RecoveryPointApproveRequest(BaseModel):
+    reason: str = Field(min_length=4, max_length=500)
+
+
 class RecoveryPointResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
