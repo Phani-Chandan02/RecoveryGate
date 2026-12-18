@@ -233,9 +233,9 @@ It **is** a contract-driven recovery readiness, planning and assurance layer tha
 | Infrastructure proof of concept (kind + MinIO + Velero + Gitea) | ✅ Done *(Cross-cluster backup `26.41s`, workflow-complete RTO `98.84s`; [PoC Report](experiments/reports/poc-velero-gitea-report.md)) |
 | Backend core (19-table DB, Auth/RBAC, Apps/Deps, Contract v1/v2 + Ed25519 Attestation, Recovery Points sync) | ✅ Done *(Verified with Alembic PostgreSQL schema and REST integration tests)* |
 | Recovery worker (`VeleroProvider` + Redis/RQ orchestrator, concurrency locks, retries, cancellation, cleanup) | ✅ Done *(31/31 tests passing; live cross-cluster RQ drill `77s` RTO -> `MANUAL_REVIEW` pending Prompt 5 validators)* |
-| Validation engine | 🔲 Not started |
+| Validation engine & Evidence signing | 🔄 Gitea, K8s Security & Reports Done *(Infra/config drift, PostgreSQL integrity, Gitea API+`git clone`, digest/SecurityContext/RBAC/NetworkPolicy, Trivy/Cosign CLI adapters, decision engine, and SHA-256+Ed25519 JSON/HTML reports `/api/v1/reports` verified in `41/41` tests + live drill `133s` RTO; WordPress/MariaDB & host Trivy/Cosign binaries pending)* |
 | Frontend operational pages | 🔲 Scaffold shell only |
-| Adversarial extensions (Part X) | 🔲 Not started |
+| Adversarial extensions (Part X) | 🔄 Partial *(Add-On 2 contract signing & anti-replay UID challenge implemented; PVC forensics, active network probes, secret lineage, and blast radius pending)* |
 | Experiments (18 scenarios) | 🔲 Not started |
 
 ---

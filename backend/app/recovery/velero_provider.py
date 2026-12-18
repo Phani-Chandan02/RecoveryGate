@@ -32,7 +32,8 @@ from app.recovery.provider import (
 CommandRunner = Callable[[list[str], int], subprocess.CompletedProcess[str]]
 
 
-def _resolve_binary(configured: str, fallback_candidates: list[Path]) -> str:
+def resolve_binary(configured: str, fallback_candidates: list[Path]) -> str:
+    """Resolve CLI binary via PATH or known Windows install locations."""
     found = shutil.which(configured)
     if found:
         return found
@@ -42,7 +43,21 @@ def _resolve_binary(configured: str, fallback_candidates: list[Path]) -> str:
     return configured
 
 
-def _resolve_repo_path(path_str: str) -> str:
+def default_kubectl_binary(configured: str | None = None) -> str:
+    """Return resolved kubectl binary path including Docker Desktop fallback."""
+    local_appdata = Path(os.environ.get("LOCALAPPDATA", ""))
+    fallbacks = [
+        local_appdata
+        / "Programs"
+        / "DockerDesktop"
+        / "resources"
+        / "bin"
+        / "kubectl.exe"
+    ]
+    return resolve_binary(configured or settings.KUBECTL_BINARY, fallbacks)
+
+
+def resolve_repo_path(path_str: str) -> str:
     """Resolve repo-root-relative paths cleanly even when CWD is backend/."""
     candidate = Path(path_str)
     if candidate.is_absolute() or candidate.exists():
@@ -124,28 +139,20 @@ class VeleroProvider(RecoveryProvider):
     ) -> None:
         local_appdata = Path(os.environ.get("LOCALAPPDATA", ""))
         velero_fallbacks = [local_appdata / "Programs" / "velero" / "velero.exe"]
-        kubectl_fallbacks = [
-            local_appdata
-            / "Programs"
-            / "DockerDesktop"
-            / "resources"
-            / "bin"
-            / "kubectl.exe"
-        ]
         if config is None:
             config = VeleroConfig(
-                source_kubeconfig=_resolve_repo_path(settings.SOURCE_KUBECONFIG),
-                recovery_kubeconfig=_resolve_repo_path(settings.RECOVERY_KUBECONFIG),
+                source_kubeconfig=resolve_repo_path(settings.SOURCE_KUBECONFIG),
+                recovery_kubeconfig=resolve_repo_path(settings.RECOVERY_KUBECONFIG),
                 velero_namespace=settings.VELERO_NAMESPACE,
                 storage_location=settings.VELERO_BACKUP_STORAGE_LOCATION,
-                velero_binary=_resolve_binary("velero", velero_fallbacks),
-                kubectl_binary=_resolve_binary("kubectl", kubectl_fallbacks),
+                velero_binary=resolve_binary(settings.VELERO_BINARY, velero_fallbacks),
+                kubectl_binary=default_kubectl_binary(),
             )
         else:
-            config.source_kubeconfig = _resolve_repo_path(config.source_kubeconfig)
-            config.recovery_kubeconfig = _resolve_repo_path(config.recovery_kubeconfig)
-            config.velero_binary = _resolve_binary(config.velero_binary, velero_fallbacks)
-            config.kubectl_binary = _resolve_binary(config.kubectl_binary, kubectl_fallbacks)
+            config.source_kubeconfig = resolve_repo_path(config.source_kubeconfig)
+            config.recovery_kubeconfig = resolve_repo_path(config.recovery_kubeconfig)
+            config.velero_binary = resolve_binary(config.velero_binary, velero_fallbacks)
+            config.kubectl_binary = default_kubectl_binary(config.kubectl_binary)
         self.config = config
         self._run = runner or default_command_runner
 

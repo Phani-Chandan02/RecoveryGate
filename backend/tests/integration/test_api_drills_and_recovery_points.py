@@ -21,6 +21,8 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.contracts.contract_attestation import PublicKeyRegistry, sign_canonical_bytes
+from app.contracts.contract_engine import AssessmentPlan, evaluate_acceptance_decision
+from app.contracts.schemas import RecoveryContractDocument
 from app.core.config import settings
 from app.core.database import Base, get_db
 from app.core.security import hash_password
@@ -36,6 +38,8 @@ from app.recovery.provider import (
     validate_disposable_recovery_target,
 )
 from app.services import contract_service, recovery_service
+from app.validation.base import K8sClusterClient, ValidatorFinding
+from app.validation.suite import ValidationSuiteOutput
 from app.workers.recovery_worker import create_rq_worker, run_recovery_drill
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -469,6 +473,53 @@ async def test_recovery_points_and_drill_api_end_to_end(
     )
     assert conflict.status_code == 409
 
+    def fake_validator(
+        *,
+        contract_doc: RecoveryContractDocument,
+        assessment_plan: AssessmentPlan,
+        target_namespace: str,
+        source_namespace: str,
+        elapsed_rto_seconds: int,
+        rpo_seconds: int,
+        recovery_client: K8sClusterClient,
+        source_client: K8sClusterClient | None = None,
+        contract_verified: bool = True,
+        attestation_bound: bool = True,
+        existing_observations: list[ValidatorFinding] | None = None,
+    ) -> ValidationSuiteOutput:
+        _ = (
+            contract_doc,
+            source_namespace,
+            elapsed_rto_seconds,
+            rpo_seconds,
+            recovery_client,
+            source_client,
+        )
+        findings = [
+            ValidatorFinding(
+                category="database",
+                validator_name="database_integrity",
+                outcome="PASS",
+                mandatory=True,
+                evidence_ref=f"test://{target_namespace}/db",
+                explanation="ok",
+            )
+        ]
+        all_obs = [f.to_observation() for f in (existing_observations or [])] + [
+            f.to_observation() for f in findings
+        ]
+        dec = evaluate_acceptance_decision(
+            assessment_plan,
+            all_obs,
+            contract_verified=contract_verified,
+            attestation_bound=attestation_bound,
+        )
+        return ValidationSuiteOutput(
+            findings=findings,
+            decision_outcome=dec,
+            recovery_order=assessment_plan.recovery_order,
+        )
+
     # 5. Execute enqueued job synchronously via worker and inspect API results
     outcome = run_recovery_drill(
         drill_id,
@@ -476,6 +527,7 @@ async def test_recovery_points_and_drill_api_end_to_end(
         provider=fake_provider,
         redis_client=fake_redis,
         key_registry=reg,
+        validation_runner=fake_validator,
         restore_poll_interval=0.0,
         readiness_poll_interval=0.0,
         retry_backoff_seconds=0.0,
@@ -489,8 +541,9 @@ async def test_recovery_points_and_drill_api_end_to_end(
     assert results_resp.status_code == 200
     res_json = results_resp.json()
     assert res_json["drill"]["status"] == "completed"
+    # gitea-contract-v2.yaml enables Part X extensions -> missing checks yield MANUAL_REVIEW
     assert res_json["drill"]["decision"] == "MANUAL_REVIEW"
-    assert len(res_json["validations"]) == 4
+    assert len(res_json["validations"]) >= 5
     assert res_json["metrics"]["extra_metrics"]["pods_ready"] == 2
 
     drill_list_resp = await client.get(

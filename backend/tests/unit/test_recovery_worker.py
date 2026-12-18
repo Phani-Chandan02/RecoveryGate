@@ -6,7 +6,6 @@ from collections.abc import Callable
 from copy import deepcopy
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
 
 import pytest
 from cryptography.hazmat.primitives import serialization
@@ -20,10 +19,17 @@ from app.contracts.contract_attestation import (
     compute_content_hash,
     sign_canonical_bytes,
 )
+from app.contracts.contract_engine import (
+    AssessmentPlan,
+    evaluate_acceptance_decision,
+    load_and_validate_contract,
+)
+from app.contracts.schemas import RecoveryContractDocument
 from app.core.config import settings
 from app.core.database import Base
 from app.models.application import Application
 from app.models.contract import ContractVersion, RecoveryContract
+from app.models.evidence import EvidenceReport
 from app.models.recovery import (
     RecoveryDrill,
     RecoveryMetric,
@@ -41,6 +47,8 @@ from app.recovery.provider import (
     WorkloadReadinessResult,
     validate_disposable_recovery_target,
 )
+from app.validation.base import K8sClusterClient, ValidatorFinding
+from app.validation.suite import ValidationSuiteOutput
 from app.workers.recovery_worker import (
     mark_drill_cancelled,
     run_recovery_drill,
@@ -211,6 +219,77 @@ def _make_keypair_and_registry() -> tuple[bytes, PublicKeyRegistry]:
     return priv_pem, reg
 
 
+def _make_fake_validation_runner(
+    *,
+    fail_db: bool = False,
+    unknown_trivy: bool = False,
+) -> Callable[..., ValidationSuiteOutput]:
+    def _runner(
+        *,
+        contract_doc: RecoveryContractDocument,
+        assessment_plan: AssessmentPlan,
+        target_namespace: str,
+        source_namespace: str,
+        elapsed_rto_seconds: int,
+        rpo_seconds: int,
+        recovery_client: K8sClusterClient,
+        source_client: K8sClusterClient | None = None,
+        contract_verified: bool = True,
+        attestation_bound: bool = True,
+        existing_observations: list[ValidatorFinding] | None = None,
+    ) -> ValidationSuiteOutput:
+        _ = (
+            contract_doc,
+            source_namespace,
+            elapsed_rto_seconds,
+            rpo_seconds,
+            recovery_client,
+            source_client,
+        )
+        findings: list[ValidatorFinding] = []
+        for chk in assessment_plan.checks:
+            if not chk.enabled or chk.check_name in (
+                "contract_signature",
+                "anti_replay_challenge",
+            ):
+                continue
+            outcome = "PASS"
+            fail_code: str | None = None
+            if fail_db and chk.check_name == "database_integrity":
+                outcome = "FAIL"
+                fail_code = "DB_INTEGRITY_FAILED"
+            elif unknown_trivy and chk.check_name == "trivy_vulnerability_scan":
+                outcome = "UNKNOWN"
+                fail_code = "TRIVY_BINARY_UNAVAILABLE"
+            findings.append(
+                ValidatorFinding(
+                    category=chk.category,
+                    validator_name=chk.check_name,
+                    outcome=outcome,  # type: ignore[arg-type]
+                    mandatory=chk.mandatory,
+                    failure_code=fail_code,
+                    evidence_ref=f"test://{target_namespace}/{chk.check_name}",
+                    explanation=f"Synthetic {outcome} for {chk.check_name}",
+                )
+            )
+        all_obs = [f.to_observation() for f in (existing_observations or [])] + [
+            f.to_observation() for f in findings
+        ]
+        dec = evaluate_acceptance_decision(
+            assessment_plan,
+            all_obs,
+            contract_verified=contract_verified,
+            attestation_bound=attestation_bound,
+        )
+        return ValidationSuiteOutput(
+            findings=findings,
+            decision_outcome=dec,
+            recovery_order=assessment_plan.recovery_order,
+        )
+
+    return _runner
+
+
 def _seed_drill_fixture(
     session_factory: sessionmaker[Session],
     *,
@@ -223,22 +302,51 @@ def _seed_drill_fixture(
     timeout_seconds: int = 60,
     cleanup_after_drill: bool = True,
 ) -> uuid.UUID:
-    content: dict[str, Any] = {
-        "schema_version": "v2",
-        "application": {"name": "gitea", "source_namespace": "gitea"},
-        "contract_attestation": {
-            "signature_required": signature_required,
-            "approved_key_ids": ["recoverygate-contract-v1"],
-        },
-        "rto_target_seconds": 300,
-    }
+    raw_yaml = f"""
+contract_version: "1.0"
+application:
+  name: "gitea"
+  criticality: "critical"
+recovery_objectives:
+  rto_seconds: 300
+  rpo_seconds: 600
+components:
+  - name: "postgres"
+    type: "database"
+    criticality: "critical"
+    image_reference: "postgres:16-alpine"
+storage:
+  required: []
+functional_checks: []
+data_integrity:
+  database_checks: true
+  repository_integrity: false
+security:
+  approved_image_required: false
+  enforce_non_root: false
+  require_network_policy: false
+  trivy_scan: true
+  cosign_verify: false
+evidence:
+  capture_restore_duration: true
+  capture_recovery_point: true
+  generate_signed_report: true
+contract_attestation:
+  signature_required: {"true" if signature_required else "false"}
+  algorithm: "Ed25519"
+  approved_key_ids:
+    - "recoverygate-contract-v1"
+"""
+    parsed = load_and_validate_contract(raw_yaml)
+    assert parsed.valid and parsed.parsed_dict is not None
+    content = dict(parsed.parsed_dict)
     canonical = canonicalize_contract(content)
     content_hash = compute_content_hash(canonical)
     sig = sign_canonical_bytes(canonical, priv_pem) if signature_required else None
 
     stored_content = deepcopy(content)
     if tamper_content:
-        stored_content["rto_target_seconds"] = 999999
+        stored_content["recovery_objectives"]["rto_seconds"] = 999999
 
     ns = target_namespace or f"recovery-drill-{uuid.uuid4().hex[:8]}"
 
@@ -263,8 +371,8 @@ def _seed_drill_fixture(
         cv = ContractVersion(
             contract_id=contract.id,
             version_number=1,
-            schema_version="v2",
-            raw_yaml="schema_version: v2",
+            schema_version="1.0",
+            raw_yaml=raw_yaml,
             content=stored_content,
             content_hash=content_hash,
             signature=sig,
@@ -318,6 +426,7 @@ def worker_db(tmp_path: Path) -> sessionmaker[Session]:
 
 def test_worker_successful_drill(worker_db: sessionmaker[Session]) -> None:
     priv_pem, registry = _make_keypair_and_registry()
+    ev_priv_pem, _ = _make_keypair_and_registry()
     drill_id = _seed_drill_fixture(worker_db, priv_pem=priv_pem)
     fake_redis = FakeRedis()
     fake_provider = FakeRecoveryProvider()
@@ -328,6 +437,8 @@ def test_worker_successful_drill(worker_db: sessionmaker[Session]) -> None:
         provider=fake_provider,
         redis_client=fake_redis,
         key_registry=registry,
+        validation_runner=_make_fake_validation_runner(),
+        evidence_signing_key=(ev_priv_pem, "recoverygate-evidence-v1"),
         restore_poll_interval=0.0,
         readiness_poll_interval=0.0,
         retry_backoff_seconds=0.0,
@@ -345,7 +456,7 @@ def test_worker_successful_drill(worker_db: sessionmaker[Session]) -> None:
             .where(RecoveryDrill.id == drill_id)
         ).scalar_one()
         assert drill.status == "completed"
-        assert drill.decision == "MANUAL_REVIEW"
+        assert drill.decision == "ACCEPT"
         assert drill.velero_restore_uid == "velero-restore-uid-1"
         assert drill.target_namespace_uid == "ns-uid-1"
         assert drill.actual_rto_seconds is not None and drill.actual_rto_seconds >= 0
@@ -357,6 +468,7 @@ def test_worker_successful_drill(worker_db: sessionmaker[Session]) -> None:
             "velero_restore_start",
             "velero_restore_wait",
             "workload_readiness",
+            "application_and_security_validation",
             "cleanup_recovery_resources",
         ]
         vals = (
@@ -364,19 +476,64 @@ def test_worker_successful_drill(worker_db: sessionmaker[Session]) -> None:
             .scalars()
             .all()
         )
-        assert {v.validator_name: v.outcome for v in vals} == {
-            "ed25519_contract_verifier": "PASS",
-            "velero_restore_status": "PASS",
-            "kubernetes_workload_readiness": "PASS",
-            "kubernetes_pvc_binding": "PASS",
-        }
+        outcomes_by_name = {v.validator_name: v.outcome for v in vals}
+        assert outcomes_by_name["contract_signature"] == "PASS"
+        assert outcomes_by_name["anti_replay_challenge"] == "PASS"
+        assert outcomes_by_name["velero_restore_status"] == "PASS"
+        assert outcomes_by_name["database_integrity"] == "PASS"
+        assert outcomes_by_name["trivy_vulnerability_scan"] == "PASS"
+        assert outcomes_by_name["evidence_report_signing"] == "PASS"
         metric = db.execute(
             select(RecoveryMetric).where(RecoveryMetric.drill_id == drill_id)
         ).scalar_one()
         assert metric.extra_metrics["pods_ready"] == 2
         assert metric.extra_metrics["pvc_uids"] == ["pvc-1", "pvc-2"]
         rp = db.get(RecoveryPoint, drill.recovery_point_id)
-        assert rp is not None and rp.last_drill_decision == "MANUAL_REVIEW"
+        assert rp is not None and rp.last_drill_decision == "ACCEPT"
+        report = db.execute(
+            select(EvidenceReport).where(EvidenceReport.drill_id == drill_id)
+        ).scalar_one()
+        assert report.decision == "ACCEPT"
+        assert report.report_hash_sha256.startswith("sha256:")
+
+
+def test_worker_unknown_or_failed_validator_controls_decision(
+    worker_db: sessionmaker[Session],
+) -> None:
+    priv_pem, registry = _make_keypair_and_registry()
+    ev_priv_pem, _ = _make_keypair_and_registry()
+
+    unknown_id = _seed_drill_fixture(worker_db, priv_pem=priv_pem)
+    run_recovery_drill(
+        unknown_id,
+        session_factory=worker_db,
+        provider=FakeRecoveryProvider(),
+        redis_client=FakeRedis(),
+        key_registry=registry,
+        validation_runner=_make_fake_validation_runner(unknown_trivy=True),
+        evidence_signing_key=(ev_priv_pem, "recoverygate-evidence-v1"),
+        restore_poll_interval=0.0,
+        readiness_poll_interval=0.0,
+        retry_backoff_seconds=0.0,
+    )
+    reject_id = _seed_drill_fixture(worker_db, priv_pem=priv_pem)
+    run_recovery_drill(
+        reject_id,
+        session_factory=worker_db,
+        provider=FakeRecoveryProvider(),
+        redis_client=FakeRedis(),
+        key_registry=registry,
+        validation_runner=_make_fake_validation_runner(fail_db=True),
+        evidence_signing_key=(ev_priv_pem, "recoverygate-evidence-v1"),
+        restore_poll_interval=0.0,
+        readiness_poll_interval=0.0,
+        retry_backoff_seconds=0.0,
+    )
+    with worker_db() as db:
+        d_unknown = db.get(RecoveryDrill, unknown_id)
+        d_reject = db.get(RecoveryDrill, reject_id)
+        assert d_unknown is not None and d_unknown.decision == "MANUAL_REVIEW"
+        assert d_reject is not None and d_reject.decision == "REJECT"
 
 
 def test_worker_rejects_tampered_and_revoked_contracts(worker_db: sessionmaker[Session]) -> None:
@@ -433,6 +590,7 @@ def test_worker_retries_transient_error_then_succeeds(worker_db: sessionmaker[Se
         if attempt == 1:
             raise RecoveryTransientError("temporary API server EOF")
 
+    ev_priv_pem, _ = _make_keypair_and_registry()
     provider = FakeRecoveryProvider(start_hook=flaky_start)
     outcome = run_recovery_drill(
         drill_id,
@@ -440,6 +598,8 @@ def test_worker_retries_transient_error_then_succeeds(worker_db: sessionmaker[Se
         provider=provider,
         redis_client=FakeRedis(),
         key_registry=registry,
+        validation_runner=_make_fake_validation_runner(),
+        evidence_signing_key=(ev_priv_pem, "recoverygate-evidence-v1"),
         restore_poll_interval=0.0,
         readiness_poll_interval=0.0,
         retry_backoff_seconds=0.0,
@@ -451,7 +611,7 @@ def test_worker_retries_transient_error_then_succeeds(worker_db: sessionmaker[Se
         drill = db.get(RecoveryDrill, drill_id)
         assert drill is not None
         assert drill.retry_count == 1
-        assert drill.decision == "MANUAL_REVIEW"
+        assert drill.decision == "ACCEPT"
         audits = (
             db.execute(select(AuditLog).where(AuditLog.resource_id == str(drill_id)))
             .scalars()

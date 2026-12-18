@@ -3,11 +3,12 @@ from __future__ import annotations
 
 import logging
 import os
+import secrets
 import time
 import uuid
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
 
 from redis import Redis
@@ -17,8 +18,14 @@ from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.contracts.contract_attestation import PublicKeyRegistry
+from app.contracts.contract_engine import (
+    DecisionOutcome,
+    evaluate_acceptance_decision,
+    load_and_validate_contract,
+)
 from app.contracts.signature_verifier import verify_contract_before_execution
 from app.core.config import settings
+from app.evidence.report_signer import load_evidence_signing_private_key
 from app.models.application import Application
 from app.models.contract import ContractVersion
 from app.models.recovery import (
@@ -28,6 +35,7 @@ from app.models.recovery import (
     RecoveryPoint,
     ValidationResult,
 )
+from app.models.security import AttestationChallenge
 from app.models.user import AuditLog
 from app.recovery.provider import (
     RecoveryPermanentError,
@@ -39,11 +47,16 @@ from app.recovery.provider import (
 )
 from app.recovery.velero_provider import VeleroProvider
 from app.services.contract_service import load_trusted_contract_keys
+from app.services.evidence_service import persist_signed_report_sync
+from app.validation.base import K8sClusterClient, ValidatorFinding
+from app.validation.suite import ValidationSuiteOutput, run_drill_validation_suite
 
 logger = logging.getLogger(__name__)
 
 DRILL_QUEUE_NAME = "recoverygate-drills"
 TERMINAL_RESTORE_PHASES = frozenset({"Completed", "PartiallyFailed", "Failed", "FailedValidation"})
+
+ValidationRunner = Callable[..., ValidationSuiteOutput]
 
 
 class RedisClientProtocol(Protocol):
@@ -306,8 +319,8 @@ def _verify_contract_step(
 
     if not result.verified:
         recorder.add_validation(
-            category="contract_attestation",
-            validator_name="ed25519_contract_verifier",
+            category="attestation",
+            validator_name="contract_signature",
             outcome="FAIL",
             mandatory=True,
             failure_code=result.failure_code,
@@ -340,8 +353,8 @@ def _verify_contract_step(
         return False
 
     recorder.add_validation(
-        category="contract_attestation",
-        validator_name="ed25519_contract_verifier",
+        category="attestation",
+        validator_name="contract_signature",
         outcome="PASS",
         mandatory=True,
         failure_code=None,
@@ -702,6 +715,8 @@ def run_recovery_drill(
     provider: RecoveryProvider | None = None,
     redis_client: RedisClientProtocol | None = None,
     key_registry: PublicKeyRegistry | None = None,
+    validation_runner: ValidationRunner | None = None,
+    evidence_signing_key: tuple[bytes, str] | None = None,
     max_concurrency: int | None = None,
     restore_poll_interval: float = 3.0,
     readiness_poll_interval: float = 3.0,
@@ -782,22 +797,210 @@ def run_recovery_drill(
                     readiness_poll_interval=readiness_poll_interval,
                     state_holder=state_holder,
                 )
-                # Measure RTO at workload readiness before tearing down the disposable target.
+
+                if is_drill_cancelled(db, active_redis, drill.id):
+                    raise DrillCancelledError("Drill cancelled prior to application validation.")
+
+                val_step = recorder.start_step(
+                    "application_and_security_validation",
+                    {"attempt": attempt, "target_namespace": drill.target_namespace},
+                )
+                val_mono_start = time.monotonic()
+                parsed_contract = load_and_validate_contract(contract_version.raw_yaml)
+                if (
+                    not parsed_contract.valid
+                    or parsed_contract.document is None
+                    or parsed_contract.assessment_plan is None
+                ):
+                    recorder.finish_step(
+                        val_step,
+                        status="failed",
+                        details={"error": "Stored contract YAML failed schema validation."},
+                    )
+                    raise RecoveryPermanentError(
+                        "Stored contract YAML could not be parsed into an AssessmentPlan."
+                    )
+
+                # Anti-replay challenge bound to Kubernetes Restore UID + Namespace UID (Add-On 2)
+                att_cfg = parsed_contract.document.contract_attestation
+                attestation_bound = True
+                anti_replay_findings: list[ValidatorFinding] = []
+                if att_cfg.signature_required and att_cfg.anti_replay.required:
+                    now_utc = datetime.now(UTC)
+                    restore_uid = drill.velero_restore_uid or ""
+                    namespace_uid = drill.target_namespace_uid or ""
+                    uid_ok = (not att_cfg.anti_replay.bind_restore_uid or bool(restore_uid)) and (
+                        not att_cfg.anti_replay.bind_namespace_uid or bool(namespace_uid)
+                    )
+                    ttl = timedelta(seconds=att_cfg.anti_replay.nonce_ttl_seconds)
+                    challenge = AttestationChallenge(
+                        drill_id=drill.id,
+                        nonce=secrets.token_urlsafe(24),
+                        contract_version_id=contract_version.id,
+                        restore_uid=restore_uid,
+                        namespace_uid=namespace_uid,
+                        pvc_uids=list(readiness.pvc_uids),
+                        issued_at=now_utc,
+                        expires_at=now_utc + ttl,
+                        consumed_at=now_utc if uid_ok else None,
+                        status="consumed" if uid_ok else "failed",
+                    )
+                    db.add(challenge)
+                    db.commit()
+                    attestation_bound = uid_ok
+                    anti_replay_findings.append(
+                        ValidatorFinding(
+                            category="attestation",
+                            validator_name="anti_replay_challenge",
+                            outcome="PASS" if uid_ok else "FAIL",
+                            mandatory=True,
+                            failure_code=None if uid_ok else "ANTI_REPLAY_UID_BINDING_FAILED",
+                            evidence_ref=f"challenge://{challenge.id}",
+                            explanation=(
+                                "Single-use anti-replay challenge bound to Kubernetes UIDs."
+                                if uid_ok
+                                else "Missing required restore_uid or target_namespace_uid binding."
+                            ),
+                            findings={
+                                "nonce": challenge.nonce,
+                                "restore_uid": restore_uid,
+                                "namespace_uid": namespace_uid,
+                                "pvc_uids": list(readiness.pvc_uids),
+                            },
+                        )
+                    )
+
+                existing_db_vals = (
+                    db.execute(
+                        select(ValidationResult).where(ValidationResult.drill_id == drill.id)
+                    )
+                    .scalars()
+                    .all()
+                )
+                existing_findings = [
+                    ValidatorFinding(
+                        category=v.category,
+                        validator_name=v.validator_name,
+                        outcome=v.outcome,  # type: ignore[arg-type]
+                        mandatory=v.mandatory,
+                        failure_code=v.failure_code,
+                        evidence_ref=v.evidence_ref,
+                        explanation=str(
+                            (v.findings or {}).get("explanation") or v.failure_code or v.outcome
+                        ),
+                        findings=dict(v.findings or {}),
+                    )
+                    for v in existing_db_vals
+                ]
+                existing_plus_challenge = [*existing_findings, *anti_replay_findings]
+
+                if isinstance(active_provider, VeleroProvider):
+                    rec_kubeconfig = active_provider.config.recovery_kubeconfig
+                    src_kubeconfig = active_provider.config.source_kubeconfig
+                    kubectl_bin = active_provider.config.kubectl_binary
+                else:
+                    rec_kubeconfig = settings.RECOVERY_KUBECONFIG
+                    src_kubeconfig = settings.SOURCE_KUBECONFIG
+                    kubectl_bin = settings.KUBECTL_BINARY
+
+                recovery_client = K8sClusterClient(rec_kubeconfig, kubectl_binary=kubectl_bin)
+                source_client = K8sClusterClient(src_kubeconfig, kubectl_binary=kubectl_bin)
+                active_validator = validation_runner or run_drill_validation_suite
+
+                pre_val_rto = max(0, int(time.monotonic() - drill_mono_start))
+                suite_out = active_validator(
+                    contract_doc=parsed_contract.document,
+                    assessment_plan=parsed_contract.assessment_plan,
+                    target_namespace=drill.target_namespace,
+                    source_namespace=app.source_namespace,
+                    elapsed_rto_seconds=pre_val_rto,
+                    rpo_seconds=rpo_seconds,
+                    recovery_client=recovery_client,
+                    source_client=source_client,
+                    contract_verified=True,
+                    attestation_bound=attestation_bound,
+                    existing_observations=existing_plus_challenge,
+                )
+
+                active_signing_key = (
+                    evidence_signing_key
+                    if evidence_signing_key is not None
+                    else load_evidence_signing_private_key()
+                )
+                extra_findings: list[ValidatorFinding] = list(anti_replay_findings)
+                if parsed_contract.document.evidence.generate_signed_report:
+                    if active_signing_key is None:
+                        extra_findings.append(
+                            ValidatorFinding(
+                                category="evidence",
+                                validator_name="evidence_report_signing",
+                                outcome="UNKNOWN",
+                                mandatory=True,
+                                failure_code="EVIDENCE_SIGNING_KEY_UNAVAILABLE",
+                                evidence_ref=f"evidence://{drill.id}",
+                                explanation=(
+                                    "Evidence signing private key unavailable; "
+                                    "signed report cannot be generated."
+                                ),
+                            )
+                        )
+                    else:
+                        extra_findings.append(
+                            ValidatorFinding(
+                                category="evidence",
+                                validator_name="evidence_report_signing",
+                                outcome="PASS",
+                                mandatory=True,
+                                evidence_ref=f"evidence://{drill.id}",
+                                explanation=f"Signed with Ed25519 key '{active_signing_key[1]}'.",
+                            )
+                        )
+
+                all_new_findings = [*suite_out.findings, *extra_findings]
+                for finding in all_new_findings:
+                    recorder.add_validation(
+                        category=finding.category,
+                        validator_name=finding.validator_name,
+                        outcome=finding.outcome,
+                        mandatory=finding.mandatory,
+                        failure_code=finding.failure_code,
+                        evidence_ref=finding.evidence_ref,
+                        findings={**finding.findings, "explanation": finding.explanation},
+                    )
+
+                final_observations = [
+                    *[f.to_observation() for f in existing_findings],
+                    *[f.to_observation() for f in all_new_findings],
+                ]
+                final_decision: DecisionOutcome = evaluate_acceptance_decision(
+                    parsed_contract.assessment_plan,
+                    final_observations,
+                    contract_verified=True,
+                    attestation_bound=attestation_bound,
+                )
+
+                validation_duration = max(0, int(time.monotonic() - val_mono_start))
+                # Measure true workflow-complete RTO prior to disposable teardown.
                 total_rto = max(0, int(time.monotonic() - drill_mono_start))
                 completed_utc = datetime.now(UTC)
-                if drill.cleanup_after_drill:
-                    _run_cleanup(
-                        recorder,
-                        active_provider,
-                        restore_name=state_holder["restore_name"],
-                        attempt=attempt,
-                    )
-                cleanup_done = True
+
+                recorder.finish_step(
+                    val_step,
+                    status="completed",
+                    details={
+                        "decision": final_decision.decision,
+                        "passed": final_decision.passed_count,
+                        "failed": final_decision.failed_count,
+                        "unknown": final_decision.unknown_count,
+                        "error": final_decision.error_count,
+                        "duration_seconds": validation_duration,
+                    },
+                )
 
                 metric = RecoveryMetric(
                     drill_id=drill.id,
                     restore_duration_seconds=restore_duration,
-                    validation_duration_seconds=max(0, total_rto - restore_duration),
+                    validation_duration_seconds=validation_duration,
                     total_rto_seconds=total_rto,
                     rpo_seconds=rpo_seconds,
                     extra_metrics={
@@ -807,22 +1010,57 @@ def run_recovery_drill(
                         "pvcs_bound": readiness.pvcs_bound,
                         "pvcs_total": readiness.pvcs_total,
                         "pvc_uids": readiness.pvc_uids,
+                        "recovery_order": suite_out.recovery_order,
                     },
                 )
                 db.add(metric)
-                recovery_point.last_drill_decision = "MANUAL_REVIEW"
+                drill.decision = final_decision.decision
+                drill.decision_explanation = final_decision.explanation
+                drill.completed_at = completed_utc
+                drill.actual_rto_seconds = total_rto
+                drill.actual_rpo_seconds = rpo_seconds
+                recovery_point.last_drill_decision = final_decision.decision
                 recovery_point.last_tested_at = completed_utc
                 db.commit()
+
+                all_vals_for_report = (
+                    db.execute(
+                        select(ValidationResult)
+                        .where(ValidationResult.drill_id == drill.id)
+                        .order_by(ValidationResult.executed_at.asc())
+                    )
+                    .scalars()
+                    .all()
+                )
+                if active_signing_key is not None:
+                    persist_signed_report_sync(
+                        db,
+                        drill=drill,
+                        app=app,
+                        contract_version=contract_version,
+                        recovery_point=recovery_point,
+                        validations=list(all_vals_for_report),
+                        metric=metric,
+                        decision_outcome=final_decision,
+                        recovery_order=suite_out.recovery_order,
+                        signing_key=active_signing_key,
+                    )
+
+                if drill.cleanup_after_drill:
+                    _run_cleanup(
+                        recorder,
+                        active_provider,
+                        restore_name=state_holder["restore_name"],
+                        attempt=attempt,
+                    )
+                cleanup_done = True
 
                 return _finalize_drill_outcome(
                     db,
                     recorder,
                     status="completed",
-                    decision="MANUAL_REVIEW",
-                    explanation=(
-                        "Isolated Velero restore and Kubernetes workload/PVC readiness passed; "
-                        "application and security validators (Prompt 5) must run before ACCEPT."
-                    ),
+                    decision=final_decision.decision,
+                    explanation=final_decision.explanation,
                     error_message=None,
                     rto_seconds=total_rto,
                     rpo_seconds=rpo_seconds,
