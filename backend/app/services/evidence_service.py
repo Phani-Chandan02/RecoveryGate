@@ -46,6 +46,31 @@ def collect_tool_versions() -> dict[str, str]:
     }
 
 
+def _extract_adversarial_summary(validations: list[ValidationResult]) -> dict[str, Any]:
+    """Assemble structured Part X adversarial findings summary without secret values."""
+    by_name = {v.validator_name: v for v in validations}
+
+    def _entry(name: str) -> dict[str, Any] | None:
+        row = by_name.get(name)
+        if row is None:
+            return None
+        return {
+            "outcome": row.outcome,
+            "failure_code": row.failure_code,
+            "evidence_ref": row.evidence_ref,
+            "findings": dict(row.findings or {}),
+        }
+
+    return {
+        "contract_signature": _entry("contract_signature"),
+        "anti_replay_challenge": _entry("anti_replay_challenge"),
+        "pvc_forensics": _entry("pvc_merkle_forensics"),
+        "secret_lineage": _entry("hmac_secret_and_tls_lineage"),
+        "network_containment": _entry("active_containment_probes"),
+        "blast_radius": _entry("blast_radius_graph_audit"),
+    }
+
+
 def build_json_report_payload(
     *,
     drill: RecoveryDrill,
@@ -116,6 +141,8 @@ def build_json_report_payload(
             {
                 "restore_duration_seconds": metric.restore_duration_seconds,
                 "validation_duration_seconds": metric.validation_duration_seconds,
+                "pvc_scan_duration_seconds": metric.pvc_scan_duration_seconds,
+                "network_probe_duration_seconds": metric.network_probe_duration_seconds,
                 "total_rto_seconds": metric.total_rto_seconds,
                 "rpo_seconds": metric.rpo_seconds,
                 "extra_metrics": metric.extra_metrics,
@@ -123,6 +150,7 @@ def build_json_report_payload(
             if metric is not None
             else None
         ),
+        "adversarial_extensions": _extract_adversarial_summary(validations),
         "validations": [
             {
                 "category": v.category,

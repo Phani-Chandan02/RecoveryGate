@@ -197,6 +197,35 @@ def render_evidence_html(
     tool_versions = json_report.get("tool_versions") or {}
     validations = json_report.get("validations") or []
     triggered_rules = json_report.get("triggered_rules") or []
+    adv_ext = json_report.get("adversarial_extensions") or {}
+
+    adv_items: list[str] = []
+    for key, label in (
+        ("contract_signature", "Contract Signature"),
+        ("anti_replay_challenge", "Anti-Replay Challenge"),
+        ("pvc_forensics", "PVC Merkle Forensics"),
+        ("secret_lineage", "Secret &amp; TLS Lineage"),
+        ("network_containment", "Network Containment Probes"),
+        ("blast_radius", "Blast-Radius Snapshot"),
+    ):
+        entry = adv_ext.get(key)
+        if isinstance(entry, dict):
+            adv_items.append(
+                f"<li><strong>{label}:</strong> <code>{esc(str(entry.get('outcome', '-')))}</code>"
+                + (
+                    f" (<code>{esc(str(entry.get('failure_code')))}</code>)"
+                    if entry.get("failure_code")
+                    else ""
+                )
+                + "</li>"
+            )
+    adv_html = (
+        "<h2>Adversarial Extensions Summary (Part X)</h2><ul>"
+        + "".join(adv_items)
+        + "</ul>"
+        if adv_items
+        else ""
+    )
 
     rows_html = "\n".join(
         "<tr>"
@@ -270,6 +299,8 @@ def render_evidence_html(
       <p>Tools: {tools_html}</p>
     </div>
   </div>
+
+  {adv_html}
 
   <h2>Validation Results</h2>
   <table>

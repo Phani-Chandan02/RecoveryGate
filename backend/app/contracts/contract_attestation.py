@@ -87,6 +87,11 @@ class PublicKeyRegistry:
     def get(self, key_id: str) -> Ed25519PublicKey | None:
         return self._keys.get(key_id)
 
+    def merge(self, other: PublicKeyRegistry) -> PublicKeyRegistry:
+        merged = PublicKeyRegistry(self._keys)
+        merged._keys.update(other._keys)
+        return merged
+
 
 @dataclass(frozen=True)
 class ContractSignatureMetadata:

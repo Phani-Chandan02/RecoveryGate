@@ -126,6 +126,137 @@ class K8sClusterClient:
             raise K8sQueryError(f"Unexpected JSON shape from kubectl get {resource}")
         return parsed
 
+    def apply_json(
+        self,
+        manifest: dict[str, Any],
+        *,
+        namespace: str | None = None,
+        timeout_seconds: int = 30,
+    ) -> dict[str, Any]:
+        """Apply a Kubernetes manifest JSON via `kubectl apply -f - -o json`."""
+        cmd = [self.kubectl_binary, "--kubeconfig", self.kubeconfig_path]
+        if namespace is not None:
+            validate_dns1123_name(namespace, field_name="namespace")
+            cmd.extend(["-n", namespace])
+        cmd.extend(["apply", "-f", "-", "-o", "json"])
+        try:
+            res = self._run(cmd, json.dumps(manifest), timeout_seconds)
+        except subprocess.TimeoutExpired as exc:
+            raise K8sQueryError("Timed out applying Kubernetes manifest") from exc
+        except FileNotFoundError as exc:
+            raise K8sQueryError(f"kubectl binary not found: {self.kubectl_binary}") from exc
+
+        if res.returncode != 0:
+            err = (res.stderr or res.stdout or "").strip()
+            raise K8sQueryError(f"kubectl apply failed: {err}")
+        try:
+            parsed = json.loads(res.stdout) if res.stdout.strip() else {}
+        except json.JSONDecodeError as exc:
+            raise K8sQueryError("Invalid JSON from kubectl apply") from exc
+        return parsed if isinstance(parsed, dict) else {}
+
+    def delete_resource(
+        self,
+        resource: str,
+        name: str,
+        *,
+        namespace: str | None = None,
+        ignore_not_found: bool = True,
+        propagation: str | None = None,
+        timeout_seconds: int = 30,
+    ) -> None:
+        """Delete a Kubernetes resource safely."""
+        validate_dns1123_name(name, field_name="resource_name")
+        cmd = [self.kubectl_binary, "--kubeconfig", self.kubeconfig_path]
+        if namespace is not None:
+            validate_dns1123_name(namespace, field_name="namespace")
+            cmd.extend(["-n", namespace])
+        cmd.extend(["delete", resource, name])
+        if ignore_not_found:
+            cmd.append("--ignore-not-found=true")
+        if propagation is not None:
+            cmd.append(f"--cascade={propagation.lower()}")
+        try:
+            res = self._run(cmd, None, timeout_seconds)
+        except subprocess.TimeoutExpired as exc:
+            raise K8sQueryError(f"Timed out deleting {resource}/{name}") from exc
+        except FileNotFoundError as exc:
+            raise K8sQueryError(f"kubectl binary not found: {self.kubectl_binary}") from exc
+
+        if res.returncode != 0 and not ignore_not_found:
+            err = (res.stderr or res.stdout or "").strip()
+            raise K8sQueryError(f"kubectl delete {resource}/{name} failed: {err}")
+
+    def wait_for(
+        self,
+        resource: str,
+        name: str,
+        *,
+        condition: str,
+        namespace: str,
+        timeout_seconds: int = 90,
+    ) -> None:
+        """Wait for a Kubernetes resource condition via `kubectl wait`."""
+        validate_dns1123_name(namespace, field_name="namespace")
+        validate_dns1123_name(name, field_name="resource_name")
+        cmd = [
+            self.kubectl_binary,
+            "--kubeconfig",
+            self.kubeconfig_path,
+            "-n",
+            namespace,
+            "wait",
+            f"--for={condition}",
+            f"{resource}/{name}",
+            f"--timeout={max(5, int(timeout_seconds))}s",
+        ]
+        try:
+            res = self._run(cmd, None, max(timeout_seconds + 10, 30))
+        except subprocess.TimeoutExpired as exc:
+            raise K8sQueryError(
+                f"Timed out waiting on {resource}/{name} ({condition})"
+            ) from exc
+        except FileNotFoundError as exc:
+            raise K8sQueryError(f"kubectl binary not found: {self.kubectl_binary}") from exc
+
+        if res.returncode != 0:
+            err = (res.stderr or res.stdout or "").strip()
+            raise K8sQueryError(f"kubectl wait {resource}/{name} failed: {err}")
+
+    def get_logs(
+        self,
+        resource_ref: str,
+        *,
+        namespace: str,
+        container: str | None = None,
+        timeout_seconds: int = 30,
+    ) -> str:
+        """Fetch stdout/stderr logs from a Pod or Job (`job/<name>`)."""
+        validate_dns1123_name(namespace, field_name="namespace")
+        cmd = [
+            self.kubectl_binary,
+            "--kubeconfig",
+            self.kubeconfig_path,
+            "-n",
+            namespace,
+            "logs",
+            resource_ref,
+        ]
+        if container is not None:
+            validate_dns1123_name(container, field_name="container")
+            cmd.extend(["-c", container])
+        try:
+            res = self._run(cmd, None, timeout_seconds)
+        except subprocess.TimeoutExpired as exc:
+            raise K8sQueryError(f"Timed out reading logs for {resource_ref}") from exc
+        except FileNotFoundError as exc:
+            raise K8sQueryError(f"kubectl binary not found: {self.kubectl_binary}") from exc
+
+        if res.returncode != 0:
+            err = (res.stderr or res.stdout or "").strip()
+            raise K8sQueryError(f"kubectl logs {resource_ref} failed: {err}")
+        return res.stdout
+
     def exec_in_pod(
         self,
         namespace: str,

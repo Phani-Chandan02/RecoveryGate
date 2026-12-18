@@ -1,6 +1,7 @@
 """Asynchronous RQ Recovery Drill Worker with safety, locking, retries, and cleanup."""
 from __future__ import annotations
 
+import inspect
 import logging
 import os
 import secrets
@@ -35,7 +36,7 @@ from app.models.recovery import (
     RecoveryPoint,
     ValidationResult,
 )
-from app.models.security import AttestationChallenge
+from app.models.security import AttestationChallenge, PvcBaseline
 from app.models.user import AuditLog
 from app.recovery.provider import (
     RecoveryPermanentError,
@@ -48,6 +49,7 @@ from app.recovery.provider import (
 from app.recovery.velero_provider import VeleroProvider
 from app.services.contract_service import load_trusted_contract_keys
 from app.services.evidence_service import persist_signed_report_sync
+from app.services.pvc_forensics_service import load_trusted_baseline_keys
 from app.validation.base import K8sClusterClient, ValidatorFinding
 from app.validation.suite import ValidationSuiteOutput, run_drill_validation_suite
 
@@ -907,20 +909,43 @@ def run_recovery_drill(
                 source_client = K8sClusterClient(src_kubeconfig, kubectl_binary=kubectl_bin)
                 active_validator = validation_runner or run_drill_validation_suite
 
-                pre_val_rto = max(0, int(time.monotonic() - drill_mono_start))
-                suite_out = active_validator(
-                    contract_doc=parsed_contract.document,
-                    assessment_plan=parsed_contract.assessment_plan,
-                    target_namespace=drill.target_namespace,
-                    source_namespace=app.source_namespace,
-                    elapsed_rto_seconds=pre_val_rto,
-                    rpo_seconds=rpo_seconds,
-                    recovery_client=recovery_client,
-                    source_client=source_client,
-                    contract_verified=True,
-                    attestation_bound=attestation_bound,
-                    existing_observations=existing_plus_challenge,
+                pvc_baselines = list(
+                    db.execute(
+                        select(PvcBaseline).where(PvcBaseline.application_id == app.id)
+                    )
+                    .scalars()
+                    .all()
                 )
+                baseline_registry = load_trusted_baseline_keys().merge(active_keys)
+
+                pre_val_rto = max(0, int(time.monotonic() - drill_mono_start))
+                val_kwargs: dict[str, Any] = {
+                    "contract_doc": parsed_contract.document,
+                    "assessment_plan": parsed_contract.assessment_plan,
+                    "target_namespace": drill.target_namespace,
+                    "source_namespace": app.source_namespace,
+                    "elapsed_rto_seconds": pre_val_rto,
+                    "rpo_seconds": rpo_seconds,
+                    "recovery_client": recovery_client,
+                    "source_client": source_client,
+                    "contract_verified": True,
+                    "attestation_bound": attestation_bound,
+                    "existing_observations": existing_plus_challenge,
+                }
+                sig_params = inspect.signature(active_validator).parameters
+                accepts_var_kw = any(
+                    p.kind == inspect.Parameter.VAR_KEYWORD for p in sig_params.values()
+                )
+                optional_ext_kwargs = {
+                    "application_id": str(app.id),
+                    "pvc_baselines": pvc_baselines,
+                    "baseline_key_registry": baseline_registry,
+                }
+                for ext_k, ext_v in optional_ext_kwargs.items():
+                    if accepts_var_kw or ext_k in sig_params:
+                        val_kwargs[ext_k] = ext_v
+
+                suite_out = active_validator(**val_kwargs)
 
                 active_signing_key = (
                     evidence_signing_key
@@ -1001,6 +1026,8 @@ def run_recovery_drill(
                     drill_id=drill.id,
                     restore_duration_seconds=restore_duration,
                     validation_duration_seconds=validation_duration,
+                    pvc_scan_duration_seconds=suite_out.pvc_scan_duration_seconds,
+                    network_probe_duration_seconds=suite_out.network_probe_duration_seconds,
                     total_rto_seconds=total_rto,
                     rpo_seconds=rpo_seconds,
                     extra_metrics={

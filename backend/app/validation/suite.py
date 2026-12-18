@@ -4,12 +4,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from app.contracts.contract_attestation import PublicKeyRegistry
 from app.contracts.contract_engine import (
     AssessmentPlan,
     DecisionOutcome,
     evaluate_acceptance_decision,
 )
 from app.contracts.schemas import RecoveryContractDocument
+from app.models.security import PvcBaseline
 from app.security.cosign_verifier import CosignRunner, verify_images_with_cosign
 from app.security.k8s_security_validator import (
     validate_approved_images,
@@ -17,6 +19,7 @@ from app.security.k8s_security_validator import (
     validate_rbac,
     validate_security_contexts,
 )
+from app.security.pvc_forensics import PvcInspectorFn, validate_pvc_forensics
 from app.security.trivy_scanner import TrivyRunner, scan_images_with_trivy
 from app.validation.base import K8sClusterClient, K8sQueryError, ValidatorFinding
 from app.validation.database_validator import validate_postgresql_integrity
@@ -31,6 +34,8 @@ class ValidationSuiteOutput:
     findings: list[ValidatorFinding]
     decision_outcome: DecisionOutcome
     recovery_order: list[str]
+    pvc_scan_duration_seconds: int | None = None
+    network_probe_duration_seconds: int | None = None
 
 
 def _collect_live_image_refs(
@@ -125,10 +130,9 @@ def _evaluate_extension_placeholders(
     contract_verified: bool,
     target_namespace: str,
 ) -> list[ValidatorFinding]:
-    """Emit explicit SKIPPED_DISABLED or UNKNOWN records for v2 Part X extension checks."""
+    """Emit explicit SKIPPED_DISABLED or UNKNOWN records for remaining unexecuted v2 checks."""
     out: list[ValidatorFinding] = []
     extension_categories = {
-        "pvc_forensics",
         "attestation",
         "network_containment",
         "secret_lineage",
@@ -187,6 +191,10 @@ def run_drill_validation_suite(
     cosign_runner: CosignRunner | None = None,
     git_runner: GitRunner | None = None,
     gitea_base_url_override: str | None = None,
+    application_id: str | None = None,
+    pvc_baselines: list[PvcBaseline] | None = None,
+    baseline_key_registry: PublicKeyRegistry | None = None,
+    pvc_inspector: PvcInspectorFn | None = None,
 ) -> ValidationSuiteOutput:
     """Execute full application + security validation suite and evaluate decision."""
     findings: list[ValidatorFinding] = []
@@ -266,6 +274,17 @@ def run_drill_validation_suite(
             runner=cosign_runner,
         )
     )
+    pvc_finding, pvc_seconds = validate_pvc_forensics(
+        recovery_client,
+        application_id=application_id or contract_doc.application.name,
+        target_namespace=target_namespace,
+        source_namespace=source_namespace,
+        contract=contract_doc,
+        baselines=pvc_baselines,
+        key_registry=baseline_key_registry,
+        inspector=pvc_inspector,
+    )
+    findings.append(pvc_finding)
     findings.extend(
         _evaluate_extension_placeholders(
             assessment_plan,
@@ -287,4 +306,7 @@ def run_drill_validation_suite(
         findings=findings,
         decision_outcome=decision_outcome,
         recovery_order=assessment_plan.recovery_order,
+        pvc_scan_duration_seconds=(
+            int(round(pvc_seconds)) if contract_doc.pvc_forensics.enabled else None
+        ),
     )

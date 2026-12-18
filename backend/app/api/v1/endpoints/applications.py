@@ -5,7 +5,8 @@ import uuid
 
 from fastapi import APIRouter, status
 
-from app.core.security import DbSession, OperatorUser, ViewerUser
+from app.api.v1.endpoints.pvc_baselines import RecoveryK8sClientDep
+from app.core.security import DbSession, OperatorUser, SecurityEngineerUser, ViewerUser
 from app.schemas.application import (
     ApplicationCreate,
     ApplicationResponse,
@@ -14,8 +15,9 @@ from app.schemas.application import (
     DependencyEdgeResponse,
     DependencyGraphResponse,
 )
+from app.schemas.pvc_forensics import PvcBaselineCreateRequest, PvcBaselineResponse
 from app.schemas.recovery import BackupCreateRequest, RecoveryPointResponse
-from app.services import application_service, recovery_service
+from app.services import application_service, pvc_forensics_service, recovery_service
 from app.services.recovery_service import RecoveryProviderDep
 
 router = APIRouter()
@@ -155,3 +157,40 @@ async def list_application_recovery_points(
 ) -> list[RecoveryPointResponse]:
     points = await recovery_service.list_recovery_points(db, application_id=app_id)
     return [RecoveryPointResponse.model_validate(rp) for rp in points]
+
+
+@router.post(
+    "/{app_id}/pvc-baselines",
+    response_model=PvcBaselineResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Generate a versioned PVC Merkle-tree baseline from entries or a cleanroom PVC",
+)
+async def create_application_pvc_baseline(
+    app_id: uuid.UUID,
+    payload: PvcBaselineCreateRequest,
+    db: DbSession,
+    current_user: SecurityEngineerUser,
+    recovery_client: RecoveryK8sClientDep,
+) -> PvcBaselineResponse:
+    row = await pvc_forensics_service.create_pvc_baseline(
+        db,
+        app_id,
+        payload,
+        actor_id=current_user.id,
+        recovery_client=recovery_client,
+    )
+    return PvcBaselineResponse.model_validate(row)
+
+
+@router.get(
+    "/{app_id}/pvc-baselines",
+    response_model=list[PvcBaselineResponse],
+    summary="List PVC forensic baselines for an application",
+)
+async def list_application_pvc_baselines(
+    app_id: uuid.UUID,
+    db: DbSession,
+    _user: ViewerUser,
+) -> list[PvcBaselineResponse]:
+    rows = await pvc_forensics_service.list_pvc_baselines(db, app_id)
+    return [PvcBaselineResponse.model_validate(r) for r in rows]
