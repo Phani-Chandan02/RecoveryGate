@@ -5,6 +5,10 @@ import uuid
 
 from fastapi import APIRouter, status
 
+from app.api.v1.endpoints.network_containment import (
+    ContainmentK8sClientDep,
+    ContainmentProbeRunnerDep,
+)
 from app.api.v1.endpoints.pvc_baselines import RecoveryK8sClientDep
 from app.api.v1.endpoints.secret_lineage import (
     HmacKeyMaterialDep,
@@ -19,11 +23,16 @@ from app.schemas.application import (
     DependencyEdgeResponse,
     DependencyGraphResponse,
 )
+from app.schemas.network_containment import (
+    NetworkContainmentProbeRequest,
+    NetworkContainmentProbeResponse,
+)
 from app.schemas.pvc_forensics import PvcBaselineCreateRequest, PvcBaselineResponse
 from app.schemas.recovery import BackupCreateRequest, RecoveryPointResponse
 from app.schemas.secret_lineage import SecretFingerprintResponse, SecretFingerprintSyncRequest
 from app.services import (
     application_service,
+    network_containment_service,
     pvc_forensics_service,
     recovery_service,
     secret_lineage_service,
@@ -242,3 +251,26 @@ async def list_application_secret_fingerprints(
 ) -> list[SecretFingerprintResponse]:
     rows = await secret_lineage_service.list_secret_fingerprints(db, app_id)
     return [SecretFingerprintResponse.model_validate(r) for r in rows]
+
+
+@router.post(
+    "/{app_id}/network-containment/probe",
+    response_model=NetworkContainmentProbeResponse,
+    summary="Run positive-controlled runtime network containment probes in isolated recovery ns",
+)
+async def run_application_containment_probe(
+    app_id: uuid.UUID,
+    payload: NetworkContainmentProbeRequest,
+    db: DbSession,
+    current_user: OperatorUser,
+    recovery_client: ContainmentK8sClientDep,
+    probe_runner: ContainmentProbeRunnerDep,
+) -> NetworkContainmentProbeResponse:
+    return await network_containment_service.execute_containment_probe(
+        db,
+        app_id,
+        payload,
+        actor_id=current_user.id,
+        recovery_client=recovery_client,
+        probe_runner=probe_runner,
+    )

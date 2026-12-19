@@ -12,6 +12,11 @@ from app.contracts.contract_engine import (
 )
 from app.contracts.schemas import RecoveryContractDocument
 from app.models.security import PvcBaseline, SecretFingerprint
+from app.planning.blast_radius import validate_blast_radius_snapshot
+from app.security.containment_prober import (
+    ContainmentProbeRunner,
+    validate_network_containment,
+)
 from app.security.cosign_verifier import CosignRunner, verify_images_with_cosign
 from app.security.k8s_security_validator import (
     validate_approved_images,
@@ -125,55 +130,6 @@ def _evaluate_objectives(
     ]
 
 
-def _evaluate_extension_placeholders(
-    plan: AssessmentPlan,
-    *,
-    contract_verified: bool,
-    target_namespace: str,
-) -> list[ValidatorFinding]:
-    """Emit explicit SKIPPED_DISABLED or UNKNOWN records for remaining unexecuted v2 checks."""
-    out: list[ValidatorFinding] = []
-    extension_categories = {
-        "attestation",
-        "network_containment",
-        "blast_radius",
-    }
-    for chk in plan.checks:
-        if chk.category not in extension_categories:
-            continue
-        if chk.check_name in ("contract_signature", "anti_replay_challenge"):
-            # Handled directly during worker-side verification and UID challenge binding
-            continue
-        if not chk.enabled:
-            out.append(
-                ValidatorFinding(
-                    category=chk.category,
-                    validator_name=chk.check_name,
-                    outcome="SKIPPED_DISABLED",
-                    mandatory=False,
-                    evidence_ref=f"contract://{target_namespace}/{chk.check_name}",
-                    explanation=f"Extension '{chk.check_name}' disabled in Recovery Contract.",
-                )
-            )
-        else:
-            out.append(
-                ValidatorFinding(
-                    category=chk.category,
-                    validator_name=chk.check_name,
-                    outcome="UNKNOWN",
-                    mandatory=chk.mandatory,
-                    failure_code="EXTENSION_CHECK_UNEXECUTED",
-                    evidence_ref=f"contract://{target_namespace}/{chk.check_name}",
-                    explanation=(
-                        f"Adversarial extension '{chk.check_name}' is enabled in contract "
-                        "but has no executed runtime evidence yet."
-                    ),
-                )
-            )
-    _ = contract_verified
-    return out
-
-
 def run_drill_validation_suite(
     *,
     contract_doc: RecoveryContractDocument,
@@ -198,6 +154,7 @@ def run_drill_validation_suite(
     secret_fingerprints: list[SecretFingerprint] | None = None,
     hmac_key_material: tuple[bytes, str] | None = None,
     kms_verifier: KmsVerifierFn | None = None,
+    containment_probe_runner: ContainmentProbeRunner | None = None,
 ) -> ValidationSuiteOutput:
     """Execute full application + security validation suite and evaluate decision."""
     findings: list[ValidatorFinding] = []
@@ -300,11 +257,19 @@ def run_drill_validation_suite(
             kms_verifier=kms_verifier,
         )
     )
-    findings.extend(
-        _evaluate_extension_placeholders(
-            assessment_plan,
-            contract_verified=contract_verified,
+    net_finding, net_seconds = validate_network_containment(
+        recovery_client,
+        target_namespace=target_namespace,
+        source_namespace=source_namespace,
+        contract=contract_doc,
+        probe_runner=containment_probe_runner,
+    )
+    findings.append(net_finding)
+    findings.append(
+        validate_blast_radius_snapshot(
+            recovery_client,
             target_namespace=target_namespace,
+            contract=contract_doc,
         )
     )
 
@@ -323,5 +288,8 @@ def run_drill_validation_suite(
         recovery_order=assessment_plan.recovery_order,
         pvc_scan_duration_seconds=(
             int(round(pvc_seconds)) if contract_doc.pvc_forensics.enabled else None
+        ),
+        network_probe_duration_seconds=(
+            int(round(net_seconds)) if contract_doc.network_containment.enabled else None
         ),
     )

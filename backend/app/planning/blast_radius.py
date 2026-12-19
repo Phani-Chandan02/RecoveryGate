@@ -11,9 +11,10 @@ from typing import Any, Literal
 import networkx as nx
 
 from app.contracts.contract_attestation import compute_content_hash
+from app.contracts.schemas import RecoveryContractDocument
 from app.models.application import Application, ApplicationComponent, ComponentDependency
 from app.models.recovery import RecoveryPoint
-from app.validation.base import K8sClusterClient, K8sQueryError
+from app.validation.base import K8sClusterClient, K8sQueryError, ValidatorFinding
 
 ConfidenceLabel = Literal[
     "CONFIGURATION_DERIVED",
@@ -666,4 +667,91 @@ def analyze_blast_radius(
         shared_volumes=list(volumes_map.values()),
         service_account_findings=sa_findings,
         recovery_point_classifications=rp_taints,
+    )
+
+
+def validate_blast_radius_snapshot(
+    recovery_client: K8sClusterClient,
+    *,
+    target_namespace: str,
+    contract: RecoveryContractDocument,
+) -> ValidatorFinding:
+    """Capture dual-layer trust/access graph snapshot hash for recovery assurance reports."""
+    evidence_ref = f"blast-radius://{target_namespace}"
+    if not contract.blast_radius.enabled:
+        return ValidatorFinding(
+            category="blast_radius",
+            validator_name="blast_radius_graph_audit",
+            outcome="SKIPPED_DISABLED",
+            mandatory=False,
+            evidence_ref=evidence_ref,
+            explanation="blast_radius is disabled in Recovery Contract.",
+        )
+
+    app_id = uuid.uuid4()
+    app_row = Application(
+        id=app_id,
+        name=contract.application.name,
+        criticality=contract.application.criticality,
+        source_namespace=target_namespace,
+        description=contract.application.description,
+    )
+    comp_map: dict[str, ApplicationComponent] = {}
+    for comp_spec in contract.components:
+        comp_id = uuid.uuid4()
+        comp_row = ApplicationComponent(
+            id=comp_id,
+            application_id=app_id,
+            name=comp_spec.name,
+            component_type=comp_spec.type,
+            criticality=comp_spec.criticality,
+            namespace=target_namespace,
+            image_reference=comp_spec.image_reference,
+        )
+        comp_map[comp_spec.name] = comp_row
+
+    deps: list[ComponentDependency] = []
+    for comp_spec in contract.components:
+        src = comp_map[comp_spec.name]
+        for dep_name in comp_spec.depends_on:
+            dst = comp_map.get(dep_name)
+            if dst is not None:
+                deps.append(
+                    ComponentDependency(
+                        id=uuid.uuid4(),
+                        from_component_id=src.id,
+                        to_component_id=dst.id,
+                        dependency_type="DEPENDS_ON",
+                        confidence="CONFIGURATION_DERIVED",
+                        evidence_metadata={},
+                    )
+                )
+
+    app_row.components = list(comp_map.values())
+    analysis = analyze_blast_radius(
+        applications=[app_row],
+        dependencies=deps,
+        compromised_component_statuses={},
+        recovery_points=[],
+        earliest_compromise_at=None,
+        source_k8s_client=recovery_client,
+    )
+    trust_edges = [e for e in analysis.edges if e.layer == "trust_access"]
+    return ValidatorFinding(
+        category="blast_radius",
+        validator_name="blast_radius_graph_audit",
+        outcome="PASS",
+        mandatory=True,
+        evidence_ref=evidence_ref,
+        explanation=(
+            f"Recorded dual-layer dependency snapshot {analysis.graph_snapshot_hash} "
+            f"({len(analysis.nodes)} node(s), {len(analysis.edges)} edge(s))."
+        ),
+        findings={
+            "graph_snapshot_hash": analysis.graph_snapshot_hash,
+            "node_count": len(analysis.nodes),
+            "edge_count": len(analysis.edges),
+            "trust_access_edge_count": len(trust_edges),
+            "disclaimer": BLAST_RADIUS_DISCLAIMER,
+        },
     )

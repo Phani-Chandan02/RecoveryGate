@@ -236,7 +236,7 @@ It **is** a contract-driven recovery readiness, planning and assurance layer tha
 | Validation engine & Evidence signing | 🔄 Gitea, K8s Security & Reports Done *(Infra/config drift, PostgreSQL integrity, Gitea API+`git clone`, digest/SecurityContext/RBAC/NetworkPolicy, Trivy/Cosign CLI adapters, decision engine, and SHA-256+Ed25519 JSON/HTML reports `/api/v1/reports` verified in `41/41` tests + live drill `133s` RTO; WordPress/MariaDB & host Trivy/Cosign binaries pending)* |
 | Incident workspace & planning engine (`blast_radius`, topological + quarantine planner, `/incidents/*`, `/recovery-points/{id}/approve`) | ✅ Done *(Dual-layer graph, taint classification, quarantine-first topological plans, and live cluster discovery verified in `44/44` tests + live K8s check)* |
 | Frontend operational pages | 🔲 Scaffold shell only |
-| Adversarial extensions (Part X) | 🔄 Partial *(Add-On 2 contract attestation/anti-replay & Add-On 5 blast-radius/taint/quarantine planning implemented; Add-Ons 1, 3, 4 — PVC forensics, active network probes, secret lineage — remaining)* |
+| Adversarial extensions (Part X) | ✅ Done *(Backend + Live Checks)* *(Add-On 1 PVC Merkle forensics, Add-On 2 Ed25519 contract attestation, Add-On 3 CNI detection & positive-controlled Probes A–D, Add-On 4 keyed-HMAC Secret lineage & X.509/plaintext checks, and Add-On 5 dual-layer blast radius, tainting & quarantine-first planner verified across `60/60` backend tests + live `kindnet` and disposable `Calico v3.29.1` cluster checks)* |
 | Experiments (18 scenarios) | 🔲 Not started |
 
 ---

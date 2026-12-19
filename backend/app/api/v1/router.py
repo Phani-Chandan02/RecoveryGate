@@ -8,6 +8,7 @@ from app.api.v1.endpoints import (
     drills,
     health,
     incidents,
+    network_containment,
     pvc_baselines,
     recovery_points,
     reports,
@@ -25,6 +26,11 @@ api_router.include_router(
 )
 api_router.include_router(
     secret_lineage.router, prefix="/secret-fingerprints", tags=["Secret Lineage"]
+)
+api_router.include_router(
+    network_containment.router,
+    prefix="/network-containment",
+    tags=["Runtime Network Containment"],
 )
 api_router.include_router(
     recovery_points.router, prefix="/recovery-points", tags=["Recovery Points"]

@@ -292,6 +292,44 @@ class K8sClusterClient:
         except FileNotFoundError as exc:
             raise K8sQueryError(f"kubectl binary not found: {self.kubectl_binary}") from exc
 
+    def auth_can_i(
+        self,
+        verb: str,
+        resource: str,
+        *,
+        as_user: str,
+        namespace: str | None = None,
+        timeout_seconds: int = 15,
+    ) -> bool:
+        """Evaluate Kubernetes RBAC permission via `kubectl auth can-i --as=...`."""
+        cmd = [
+            self.kubectl_binary,
+            "--kubeconfig",
+            self.kubeconfig_path,
+            "auth",
+            "can-i",
+            verb,
+            resource,
+            f"--as={as_user}",
+        ]
+        if namespace is not None:
+            validate_dns1123_name(namespace, field_name="namespace")
+            cmd.extend(["-n", namespace])
+        try:
+            res = self._run(cmd, None, timeout_seconds)
+        except subprocess.TimeoutExpired as exc:
+            raise K8sQueryError(f"Timed out running auth can-i for {as_user}") from exc
+        except FileNotFoundError as exc:
+            raise K8sQueryError(f"kubectl binary not found: {self.kubectl_binary}") from exc
+
+        answer = (res.stdout or "").strip().lower()
+        if answer == "yes":
+            return True
+        if answer == "no":
+            return False
+        err = (res.stderr or res.stdout or "").strip()
+        raise K8sQueryError(f"Unexpected output from kubectl auth can-i: {err}")
+
     @contextmanager
     def port_forward(
         self,

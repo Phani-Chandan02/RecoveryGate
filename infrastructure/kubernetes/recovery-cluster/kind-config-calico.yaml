@@ -1,0 +1,19 @@
+# Controlled Calico-enabled kind cluster configuration for Add-On 3 evaluation
+# Uses disableDefaultCNI: true so kindnet is omitted and Calico enforces NetworkPolicies.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+
+name: recoverygate-calico-eval
+
+nodes:
+  - role: control-plane
+    kubeadmConfigPatches:
+      - |
+        kind: InitConfiguration
+        nodeRegistration:
+          kubeletExtraArgs:
+            node-labels: "recovery-cluster=true"
+
+networking:
+  disableDefaultCNI: true
+  podSubnet: "192.168.0.0/16"
