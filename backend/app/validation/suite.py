@@ -146,6 +146,7 @@ def run_drill_validation_suite(
     existing_observations: list[ValidatorFinding] | None = None,
     trivy_runner: TrivyRunner | None = None,
     cosign_runner: CosignRunner | None = None,
+    cosign_public_key_path: str | None = None,
     git_runner: GitRunner | None = None,
     gitea_base_url_override: str | None = None,
     application_id: str | None = None,
@@ -249,6 +250,7 @@ def run_drill_validation_suite(
         verify_images_with_cosign(
             digest_refs,
             enabled=contract_doc.security.cosign_verify,
+            public_key_path=cosign_public_key_path,
             runner=cosign_runner,
         )
     )

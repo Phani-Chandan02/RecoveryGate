@@ -17,8 +17,12 @@ from app.contracts.contract_engine import load_and_validate_contract
 from app.contracts.schemas import RecoveryContractDocument
 from app.models.security import PvcBaseline
 from app.security.pvc_forensics import (
+    ELF_PREFIX,
     ENTRY_PREFIX,
     FIELD_SEP,
+    HASH_PREFIX,
+    LINK_PREFIX,
+    STAT_PREFIX,
     FileManifestEntry,
     PvcInspectionError,
     PvcSnapshotResult,
@@ -218,6 +222,26 @@ def test_posix_output_parser_and_job_manifest_security(tmp_path: Path) -> None:
     assert [e.path for e in parsed] == ["git/hooks", "uploads/link", "uploads/shell.bin"]
     assert parsed[1].file_type == "symlink" and parsed[1].symlink_target == "/etc/passwd"
     assert parsed[2].is_elf is True and parsed[2].sha256 == f"sha256:{'a' * 64}"
+
+    batched_lines = [
+        FIELD_SEP.join([STAT_PREFIX, "755 33 33 4096", "directory", "/inspect/wp-html/uploads"]),
+        FIELD_SEP.join([STAT_PREFIX, "755 33 33 20", "regular file", "/inspect/wp-html/bin.elf"]),
+        FIELD_SEP.join([STAT_PREFIX, "777 0 0 9", "symbolic link", "/inspect/wp-html/lnk"]),
+        FIELD_SEP.join([HASH_PREFIX, f"{'c' * 64}  /inspect/wp-html/bin.elf"]),
+        FIELD_SEP.join([ELF_PREFIX, "/inspect/wp-html/bin.elf"]),
+        FIELD_SEP.join([LINK_PREFIX, "/etc/hosts", "/inspect/wp-html/lnk"]),
+    ]
+    parsed_batched = parse_posix_traversal_output("\n".join(batched_lines), excluded_paths=[])
+    assert [e.path for e in parsed_batched] == [
+        "wp-html/bin.elf",
+        "wp-html/lnk",
+        "wp-html/uploads",
+    ]
+    assert parsed_batched[0].is_elf is True
+    assert parsed_batched[0].sha256 == f"sha256:{'c' * 64}"
+    assert parsed_batched[1].file_type == "symlink" and parsed_batched[1].symlink_target == (
+        "/etc/hosts"
+    )
 
     job = build_forensic_inspection_job_manifest(
         namespace="recovery-drill-1",
@@ -611,3 +635,39 @@ def test_inspect_pvc_readonly_executes_cleanroom_job_and_cleans_up(tmp_path: Pat
     assert len(snap.entries) == 1
     assert snap.entries[0].path == "conf/app.ini"
     assert snap.read_only_verified is True
+
+
+def test_validate_pvc_forensics_missing_or_unbound_pvc_fails_fast(tmp_path: Path) -> None:
+    kc = tmp_path / "rec.yaml"
+    kc.write_text("r", encoding="utf-8")
+    priv, pub = _gen_ed25519_pair()
+    registry = PublicKeyRegistry()
+    registry.register_pem("recoverygate-pvc-baseline-v1", pub)
+    baseline = _approved_baseline(entries=[], priv_pem=priv)
+    doc = _make_contract(enabled=True)
+
+    apply_calls = 0
+
+    def runner(
+        cmd: list[str], _stdin_text: str | None, _t: int
+    ) -> subprocess.CompletedProcess[str]:
+        nonlocal apply_calls
+        if "apply" in cmd:
+            apply_calls += 1
+        return subprocess.CompletedProcess(
+            cmd, 1, "", 'persistentvolumeclaims "gitea-data" not found'
+        )
+
+    client = K8sClusterClient(str(kc), kubectl_binary="kubectl", runner=runner)
+    res, _ = validate_pvc_forensics(
+        client,
+        application_id=str(baseline.application_id),
+        target_namespace="recovery-drill-1",
+        source_namespace="gitea",
+        contract=doc,
+        baselines=[baseline],
+        key_registry=registry,
+    )
+    assert res.outcome == "ERROR"
+    assert res.failure_code == "PVC_FORENSIC_INSPECTION_ERROR"
+    assert apply_calls == 0

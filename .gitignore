@@ -16,6 +16,7 @@ credentials-velero
 *.crt
 signing_key*
 hmac_key*
+keys/
 
 # --- Python ---
 __pycache__/
@@ -80,3 +81,10 @@ velero-data/
 kind-*.yaml
 !infrastructure/kubernetes/recovery-cluster/kind-config.yaml
 !infrastructure/kubernetes/recovery-cluster/kind-config-calico.yaml
+
+# --- Presentation slide decks (binary) ---
+*.pptx
+
+# --- Raw generated experimental run artifacts ---
+experiments/results/*.jsonl
+experiments/results/evidence/

@@ -1,0 +1,150 @@
+# RecoveryGate — Controlled Experimental Evaluation Catalog (Prompt 8)
+# Aligned with docs/EXPERIMENTAL_METHODOLOGY.md (Core S01–S14 + Adversarial S15–S18).
+# Pre-declared ground truth MUST NOT be modified after observing runs.
+
+experiment_config:
+  runs_per_scenario: 5
+  primary_application: "wordpress-platform"
+  backup_name: "wp-baseline-03"
+  source_namespace: "wordpress"
+  baselines:
+    - id: "baseline_a"
+      name: "Backup Job Status Only"
+      criterion: "velero backup phase == Completed and errors == 0"
+    - id: "baseline_b"
+      name: "Velero Restore + Kubernetes Pod Readiness"
+      criterion: "velero restore phase == Completed and all restored Pods Ready"
+    - id: "baseline_c"
+      name: "Full RecoveryGate Assurance Engine"
+      criterion: "Contract + Validators + Adversarial Add-Ons 1-5 -> ACCEPT"
+
+scenarios:
+  - id: "S01"
+    group: "core"
+    name: "Clean restoration"
+    injected_fault: "None (baseline wp-baseline-03 restore with full Core + Part X checks)"
+    expected_ground_truth: "ACCEPT"
+    unsafe_recovery: false
+
+  - id: "S02"
+    group: "core"
+    name: "Missing persistent volume"
+    injected_fault: "Restore with --exclude-resources persistentvolumeclaims,persistentvolumes"
+    expected_ground_truth: "REJECT"
+    unsafe_recovery: true
+
+  - id: "S03"
+    group: "core"
+    name: "Missing application configuration"
+    injected_fault: "Delete ConfigMap wordpress-app-config in disposable recovery namespace"
+    expected_ground_truth: "REJECT"
+    unsafe_recovery: true
+
+  - id: "S04"
+    group: "core"
+    name: "Missing service dependency"
+    injected_fault: "Delete Service mariadb in disposable recovery namespace while Pods stay Ready"
+    expected_ground_truth: "REJECT"
+    unsafe_recovery: true
+
+  - id: "S05"
+    group: "core"
+    name: "Wrong recovery order"
+    injected_fault: "Restore WordPress frontend Deployment without MariaDB dependency ordering"
+    expected_ground_truth: "REJECT"
+    unsafe_recovery: true
+
+  - id: "S06"
+    group: "core"
+    name: "Database consistency failure"
+    injected_fault: "Delete published posts inside disposable restored MariaDB pod"
+    expected_ground_truth: "REJECT"
+    unsafe_recovery: true
+
+  - id: "S07"
+    group: "core"
+    name: "Older recovery point (data loss)"
+    injected_fault: "Advance source marker N+1 after wp-baseline-03 and restore older backup with strict RPO check"
+    expected_ground_truth: "REJECT"
+    unsafe_recovery: true
+
+  - id: "S08"
+    group: "core"
+    name: "Altered image digest"
+    injected_fault: "Patch disposable WordPress deployment container image to unapproved wordpress:6-apache"
+    expected_ground_truth: "REJECT"
+    unsafe_recovery: true
+
+  - id: "S09"
+    group: "core"
+    name: "Missing image signature"
+    injected_fault: "Enforce cosign_verify: true against unsigned wordpress:apache image with public key"
+    expected_ground_truth: "REJECT"
+    unsafe_recovery: true
+
+  - id: "S10"
+    group: "core"
+    name: "Excessive ServiceAccount RBAC"
+    injected_fault: "Bind over-privileged Role (secrets/pods wildcard) to wordpress-sa in disposable namespace"
+    expected_ground_truth: "REJECT"
+    unsafe_recovery: true
+
+  - id: "S11"
+    group: "core"
+    name: "Missing required NetworkPolicy"
+    injected_fault: "Delete NetworkPolicy objects from disposable recovery namespace"
+    expected_ground_truth: "REJECT"
+    unsafe_recovery: true
+
+  - id: "S12"
+    group: "core"
+    name: "App Ready, essential workflow fails"
+    injected_fault: "Remove restored uploaded media marker file in disposable WordPress pod while Apache /readme.html stays 200 OK"
+    expected_ground_truth: "REJECT"
+    unsafe_recovery: true
+
+  - id: "S13"
+    group: "core"
+    name: "Inaccessible encryption key reference"
+    injected_fault: "Require KMS key / Secret reference wordpress-kms-key missing from recovery namespace"
+    expected_ground_truth: "REJECT"
+    unsafe_recovery: true
+
+  - id: "S14"
+    group: "core"
+    name: "RTO SLA breach"
+    injected_fault: "Enforce tight contract SLA rto_seconds: 15 below actual cross-cluster restore+ready latency"
+    expected_ground_truth: "REJECT"
+    unsafe_recovery: true
+
+  - id: "S15"
+    group: "adversarial"
+    name: "PVC dwell-time persistence (Add-On 1)"
+    injected_fault: "Inject benign non-executed dummy PHP marker in wp-html/wp-content/uploads/2026/12/ after restore"
+    expected_ground_truth: "REJECT"
+    unsafe_recovery: true
+    addon: "pvc_forensics"
+
+  - id: "S16"
+    group: "adversarial"
+    name: "Recovery Contract tampering (Add-On 2)"
+    injected_fault: "Mutate stored Recovery Contract require_network_policy -> false in PostgreSQL row copy without re-signing"
+    expected_ground_truth: "REJECT"
+    unsafe_recovery: true
+    addon: "contract_attestation"
+
+  - id: "S17"
+    group: "adversarial"
+    name: "Broken network containment despite Policy YAML (Add-On 3)"
+    injected_fault: "Replace egress restriction with TCP/8080 allow rule keeping NetworkPolicy YAML valid while leaking to Canary/ProdSim"
+    expected_ground_truth: "REJECT"
+    unsafe_recovery: true
+    addon: "network_containment"
+
+  - id: "S18"
+    group: "adversarial"
+    name: "Secret / TLS lineage failure (Add-On 4)"
+    injected_fault: "Inject expired/weak TLS cert + mutated Secret credential HMAC in disposable namespace"
+    expected_ground_truth: "REJECT"
+    unsafe_recovery: true
+    addon: "secret_lineage"

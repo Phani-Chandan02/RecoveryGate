@@ -12,6 +12,7 @@ import time
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import Any, Literal
 
 from app.contracts.schemas import PolicyAction, RecoveryContractDocument
@@ -445,6 +446,33 @@ def ensure_controlled_test_topology(recovery_client: K8sClusterClient) -> str:
         mirrored_labels={"app": "canary-baseline-client"},
     )
     manifests.append(control_pod)
+
+    # Bare Pods transition to Succeeded/Completed once sleep expires and are not
+    # restarted by apply_json; recreate stale or non-Running baseline pods first.
+    try:
+        existing_ctrl = recovery_client.get_json(
+            "pod", namespace=CANARY_NAMESPACE, name="canary-baseline-client"
+        )
+    except K8sQueryError:
+        existing_ctrl = None
+    if isinstance(existing_ctrl, dict) and "metadata" in existing_ctrl:
+        ctrl_status = existing_ctrl.get("status") or {}
+        ctrl_phase = str(ctrl_status.get("phase") or "")
+        start_raw = ctrl_status.get("startTime")
+        stale_pod = False
+        if isinstance(start_raw, str) and start_raw:
+            try:
+                started_at = datetime.fromisoformat(start_raw.replace("Z", "+00:00"))
+                stale_pod = (datetime.now(UTC) - started_at).total_seconds() > 300
+            except ValueError:
+                stale_pod = False
+        if ctrl_phase != "Running" or stale_pod:
+            recovery_client.delete_resource(
+                "pod",
+                "canary-baseline-client",
+                namespace=CANARY_NAMESPACE,
+                ignore_not_found=True,
+            )
 
     for m in manifests:
         ns = str((m.get("metadata") or {}).get("namespace", CANARY_NAMESPACE))

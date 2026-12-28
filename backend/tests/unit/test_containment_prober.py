@@ -23,6 +23,7 @@ from app.security.containment_prober import (
     ContainmentProbeSuiteResult,
     ProbeResultRecord,
     build_probe_pod_manifest,
+    ensure_controlled_test_topology,
     inspect_cluster_cni,
     run_live_containment_probes,
     validate_network_containment,
@@ -594,3 +595,45 @@ blast_radius:
     assert out.decision_outcome.decision == "ACCEPT"
     assert out.pvc_scan_duration_seconds == 1
     assert out.network_probe_duration_seconds == 2
+
+
+def test_ensure_topology_recreates_completed_canary_pod(tmp_path: Path) -> None:
+    kc = tmp_path / "rec.yaml"
+    kc.write_text("r", encoding="utf-8")
+    deleted: list[tuple[str, str]] = []
+
+    def runner(
+        cmd: list[str], stdin_text: str | None, _t: int
+    ) -> subprocess.CompletedProcess[str]:
+        if "get" in cmd:
+            res = cmd[cmd.index("get") + 1]
+            if res == "pod" and "canary-baseline-client" in cmd:
+                return subprocess.CompletedProcess(
+                    cmd,
+                    0,
+                    json.dumps(
+                        {
+                            "metadata": {"name": "canary-baseline-client"},
+                            "status": {"phase": "Succeeded"},
+                        }
+                    ),
+                    "",
+                )
+            if res == "service":
+                return subprocess.CompletedProcess(
+                    cmd, 0, json.dumps({"spec": {"clusterIP": "10.96.250.53"}}), ""
+                )
+        if "delete" in cmd:
+            idx = cmd.index("delete")
+            deleted.append((cmd[idx + 1], cmd[idx + 2]))
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+        if "apply" in cmd:
+            return subprocess.CompletedProcess(cmd, 0, stdin_text or "{}", "")
+        if "wait" in cmd:
+            return subprocess.CompletedProcess(cmd, 0, "condition met", "")
+        return subprocess.CompletedProcess(cmd, 0, "{}", "")
+
+    client = K8sClusterClient(str(kc), kubectl_binary="kubectl", runner=runner)
+    dns_ip = ensure_controlled_test_topology(client)
+    assert dns_ip == "10.96.250.53"
+    assert ("pod", "canary-baseline-client") in deleted

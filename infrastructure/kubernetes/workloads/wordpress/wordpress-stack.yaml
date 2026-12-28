@@ -15,6 +15,15 @@ metadata:
 automountServiceAccountToken: false
 ---
 apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: wordpress-app-config
+  namespace: wordpress
+data:
+  WP_RECOVERYGATE_MANAGED: "true"
+  WP_ENVIRONMENT: "baseline"
+---
+apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   name: mariadb-data
@@ -173,11 +182,14 @@ spec:
       automountServiceAccountToken: false
       containers:
         - name: wordpress
-          image: wordpress:6.5-apache
+          image: wordpress:apache
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 80
               name: http
+          envFrom:
+            - configMapRef:
+                name: wordpress-app-config
           env:
             - name: WORDPRESS_DB_HOST
               value: mariadb:3306

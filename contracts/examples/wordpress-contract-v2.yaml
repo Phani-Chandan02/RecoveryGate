@@ -21,7 +21,7 @@ components:
     type: "application"
     criticality: "high"
     namespace: "wordpress"
-    image_reference: "wordpress:6.5-apache"
+    image_reference: "wordpress:apache"
     depends_on:
       - "mariadb"
 
@@ -68,11 +68,11 @@ data_integrity:
 
 security:
   approved_image_required: true
-  enforce_non_root: false   # Official wordpress:6.5-apache master httpd binds port 80 before dropping workers to www-data
+  enforce_non_root: false   # Official wordpress:apache master httpd binds port 80 before dropping workers to www-data
   require_network_policy: true
   trivy_scan: true
   cosign_verify: false
-  max_allowed_critical_cves: 25
+  max_allowed_critical_cves: 10
 
 evidence:
   capture_restore_duration: true
@@ -91,8 +91,9 @@ pvc_forensics:
     forbid_php_in_uploads: true
     forbid_shell_scripts_in_uploads: true
     excluded_paths:
-      - "wp-content/cache/"
-      - "wp-content/upgrade/"
+      - ".velero/**"
+      - "wp-html/wp-content/cache/**"
+      - "wp-html/wp-content/upgrade/**"
 
 contract_attestation:
   signature_required: true

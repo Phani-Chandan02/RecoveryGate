@@ -33,6 +33,10 @@ from app.validation.base import K8sClusterClient, K8sQueryError, ValidatorFindin
 PVC_MANIFEST_CANONICALIZATION = "recoverygate-pvc-manifest-v1"
 DEFAULT_INSPECTOR_IMAGE = "docker.gitea.com/gitea:1.27.0-rootless"
 ENTRY_PREFIX = "__RG_ENTRY__"
+STAT_PREFIX = "__RG_S__"
+HASH_PREFIX = "__RG_H__"
+ELF_PREFIX = "__RG_E__"
+LINK_PREFIX = "__RG_L__"
 FIELD_SEP = "\x1f"
 FORBIDDEN_SCAN_NAMESPACES = frozenset({"kube-system", "kube-public", "kube-node-lease", "velero"})
 UPLOAD_DIR_MARKERS = ("wp-content/uploads/", "/uploads/", "uploads/", "upload/")
@@ -48,27 +52,18 @@ POSIX_TRAVERSAL_SCRIPT = (
     'set -eu; ROOT="/inspect"; '
     "if [ ! -d \"$ROOT\" ]; then echo 'missing /inspect' >&2; exit 2; fi; "
     "SEP=$(printf '\\037'); "
-    'find "$ROOT" -mindepth 1 | while IFS= read -r p; do '
-    'rel="${p#"${ROOT}/"}"; '
-    '[ -n "$rel" ] || continue; '
-    'st=$(stat -c "%a %u %g %s" "$p" 2>/dev/null || echo "0000 0 0 0"); '
-    'if [ -L "$p" ]; then '
+    'find "$ROOT" -mindepth 1 -exec stat -c '
+    '"__RG_S__${SEP}%a %u %g %s${SEP}%F${SEP}%n" {} + 2>/dev/null || true; '
+    'find "$ROOT" -type f -exec sha256sum {} + 2>/dev/null '
+    '| sed "s/^/__RG_H__${SEP}/" || true; '
+    'find "$ROOT" -type f -exec awk '
+    "'FNR==1{if(substr($0,1,4)==sprintf(\"%cELF\",127))"
+    "printf \"__RG_E__\\037%s\\n\",FILENAME;nextfile}' {} + 2>/dev/null || true; "
+    'find "$ROOT" -type l -exec sh -c '
+    '\'SEP=$(printf "\\037"); for p do '
     'tgt=$(readlink "$p" 2>/dev/null || true); '
-    'printf "%s%sL%s%s%s%s%s%s%s\\n" '
-    '"__RG_ENTRY__" "$SEP" "$SEP" "$st" "$SEP" "$tgt" "$SEP" "$SEP" "$rel"; '
-    'elif [ -d "$p" ]; then '
-    'printf "%s%sD%s%s%s%s%s%s\\n" '
-    '"__RG_ENTRY__" "$SEP" "$SEP" "$st" "$SEP" "$SEP" "$SEP" "$rel"; '
-    'elif [ -f "$p" ]; then '
-    'h=$(sha256sum "$p" 2>/dev/null | cut -d" " -f1 || true); '
-    'magic=$(od -An -tx1 -N4 "$p" 2>/dev/null | tr -d " \\n\\t" || true); '
-    'printf "%s%sF%s%s%s%s%s%s%s%s\\n" '
-    '"__RG_ENTRY__" "$SEP" "$SEP" "$st" "$SEP" "$h" "$SEP" "$magic" "$SEP" "$rel"; '
-    "else "
-    'printf "%s%sO%s%s%s%s%s%s\\n" '
-    '"__RG_ENTRY__" "$SEP" "$SEP" "$st" "$SEP" "$SEP" "$SEP" "$rel"; '
-    "fi; "
-    "done"
+    'printf "__RG_L__%s%s%s%s\\n" "$SEP" "$tgt" "$SEP" "$p"; '
+    "done' _ {} + 2>/dev/null || true"
 )
 
 
@@ -535,7 +530,7 @@ def build_forensic_inspection_job_manifest(
                 },
                 "resources": {
                     "requests": {"cpu": "50m", "memory": "64Mi"},
-                    "limits": {"cpu": "250m", "memory": "256Mi"},
+                    "limits": {"cpu": "500m", "memory": "256Mi"},
                 },
                 "volumeMounts": [
                     {
@@ -587,56 +582,133 @@ def build_forensic_inspection_job_manifest(
     }
 
 
+def _strip_inspect_prefix(raw_path: str) -> str:
+    cleaned = raw_path.strip()
+    if cleaned.startswith("/inspect/"):
+        cleaned = cleaned[len("/inspect/") :]
+    elif cleaned == "/inspect":
+        return ""
+    return normalize_relative_path(cleaned) if cleaned else ""
+
+
+def _map_stat_file_type(raw_type: str) -> EntryType:
+    lowered = raw_type.strip().lower()
+    if "directory" in lowered:
+        return "dir"
+    if "symbolic link" in lowered or "symlink" in lowered:
+        return "symlink"
+    if "regular" in lowered:
+        return "file"
+    return "other"
+
+
 def parse_posix_traversal_output(
     raw_output: str,
     *,
     excluded_paths: list[str] | None = None,
 ) -> list[FileManifestEntry]:
-    """Parse structured __RG_ENTRY__ stdout emitted by the forensic inspection Job."""
+    """Parse structured __RG_ENTRY__ or batched __RG_S__/__RG_H__/__RG_E__/__RG_L__ stdout."""
     exclusions = list(excluded_paths or [])
-    entries: list[FileManifestEntry] = []
+    legacy_entries: list[FileManifestEntry] = []
+    batched_stats: dict[str, tuple[EntryType, str, int, int, int]] = {}
+    batched_hashes: dict[str, str] = {}
+    batched_elfs: set[str] = set()
+    batched_links: dict[str, str] = {}
+
     for raw_line in raw_output.splitlines():
-        if not raw_line.startswith(ENTRY_PREFIX + FIELD_SEP):
-            continue
-        parts = raw_line.split(FIELD_SEP, 5)
-        if len(parts) != 6:
-            continue
-        _, kind, stat_str, hash_or_tgt, magic, raw_rel = parts
-        stat_parts = stat_str.split()
-        mode = stat_parts[0].zfill(4) if len(stat_parts) >= 1 else "0000"
-        uid = int(stat_parts[1]) if len(stat_parts) >= 2 and stat_parts[1].isdigit() else 0
-        gid = int(stat_parts[2]) if len(stat_parts) >= 3 and stat_parts[2].isdigit() else 0
-        size = int(stat_parts[3]) if len(stat_parts) >= 4 and stat_parts[3].isdigit() else 0
+        if raw_line.startswith(ENTRY_PREFIX + FIELD_SEP):
+            parts = raw_line.split(FIELD_SEP, 5)
+            if len(parts) != 6:
+                continue
+            _, kind, stat_str, hash_or_tgt, magic, raw_rel = parts
+            stat_parts = stat_str.split()
+            mode = stat_parts[0].zfill(4) if len(stat_parts) >= 1 else "0000"
+            uid = int(stat_parts[1]) if len(stat_parts) >= 2 and stat_parts[1].isdigit() else 0
+            gid = int(stat_parts[2]) if len(stat_parts) >= 3 and stat_parts[2].isdigit() else 0
+            size = int(stat_parts[3]) if len(stat_parts) >= 4 and stat_parts[3].isdigit() else 0
 
-        rel_path = normalize_relative_path(raw_rel)
-        if is_path_excluded(rel_path, exclusions):
-            continue
+            rel_path = normalize_relative_path(raw_rel)
+            if is_path_excluded(rel_path, exclusions):
+                continue
 
-        file_type: EntryType
-        if kind == "F":
-            file_type = "file"
-        elif kind == "D":
-            file_type = "dir"
-        elif kind == "L":
-            file_type = "symlink"
-        else:
-            file_type = "other"
+            if kind == "F":
+                file_type: EntryType = "file"
+            elif kind == "D":
+                file_type = "dir"
+            elif kind == "L":
+                file_type = "symlink"
+            else:
+                file_type = "other"
 
-        is_elf = file_type == "file" and magic.lower().startswith("7f454c46")
-        entries.append(
+            is_elf = file_type == "file" and magic.lower().startswith("7f454c46")
+            legacy_entries.append(
+                FileManifestEntry(
+                    path=rel_path,
+                    file_type=file_type,
+                    size=size,
+                    mode=mode,
+                    uid=uid,
+                    gid=gid,
+                    sha256=(
+                        f"sha256:{hash_or_tgt}" if file_type == "file" and hash_or_tgt else None
+                    ),
+                    symlink_target=(hash_or_tgt if file_type == "symlink" else None),
+                    is_elf=is_elf,
+                )
+            )
+        elif raw_line.startswith(STAT_PREFIX + FIELD_SEP):
+            parts = raw_line.split(FIELD_SEP, 3)
+            if len(parts) != 4:
+                continue
+            _, stat_str, type_str, raw_path = parts
+            rel_path = _strip_inspect_prefix(raw_path)
+            if not rel_path or is_path_excluded(rel_path, exclusions):
+                continue
+            stat_parts = stat_str.split()
+            mode = stat_parts[0].zfill(4) if len(stat_parts) >= 1 else "0000"
+            uid = int(stat_parts[1]) if len(stat_parts) >= 2 and stat_parts[1].isdigit() else 0
+            gid = int(stat_parts[2]) if len(stat_parts) >= 3 and stat_parts[2].isdigit() else 0
+            size = int(stat_parts[3]) if len(stat_parts) >= 4 and stat_parts[3].isdigit() else 0
+            batched_stats[rel_path] = (_map_stat_file_type(type_str), mode, uid, gid, size)
+        elif raw_line.startswith(HASH_PREFIX + FIELD_SEP):
+            _, rest = raw_line.split(FIELD_SEP, 1)
+            # sha256sum emits "<64-hex>  /inspect/..." (or " *" in binary mode)
+            if len(rest) >= 66:
+                digest_hex = rest[:64].strip().lower()
+                raw_path = rest[64:].lstrip(" *")
+                rel_path = _strip_inspect_prefix(raw_path)
+                if rel_path and len(digest_hex) == 64:
+                    batched_hashes[rel_path] = f"sha256:{digest_hex}"
+        elif raw_line.startswith(ELF_PREFIX + FIELD_SEP):
+            _, raw_path = raw_line.split(FIELD_SEP, 1)
+            rel_path = _strip_inspect_prefix(raw_path)
+            if rel_path:
+                batched_elfs.add(rel_path)
+        elif raw_line.startswith(LINK_PREFIX + FIELD_SEP):
+            parts = raw_line.split(FIELD_SEP, 2)
+            if len(parts) == 3:
+                rel_path = _strip_inspect_prefix(parts[2])
+                if rel_path:
+                    batched_links[rel_path] = parts[1]
+
+    if batched_stats and not legacy_entries:
+        merged = [
             FileManifestEntry(
                 path=rel_path,
-                file_type=file_type,
+                file_type=ftype,
                 size=size,
                 mode=mode,
                 uid=uid,
                 gid=gid,
-                sha256=(f"sha256:{hash_or_tgt}" if file_type == "file" and hash_or_tgt else None),
-                symlink_target=(hash_or_tgt if file_type == "symlink" else None),
-                is_elf=is_elf,
+                sha256=batched_hashes.get(rel_path) if ftype == "file" else None,
+                symlink_target=batched_links.get(rel_path) if ftype == "symlink" else None,
+                is_elf=(ftype == "file" and rel_path in batched_elfs),
             )
-        )
-    return sorted(entries, key=lambda e: e.path)
+            for rel_path, (ftype, mode, uid, gid, size) in batched_stats.items()
+        ]
+        return sorted(merged, key=lambda e: e.path)
+
+    return sorted(legacy_entries, key=lambda e: e.path)
 
 
 def verify_job_manifest_security(job_manifest: dict[str, Any]) -> bool:
@@ -1243,10 +1315,23 @@ def validate_pvc_forensics(
             continue
 
         try:
+            if inspector is None:
+                pvc_obj = recovery_client.get_json(
+                    "persistentvolumeclaim", namespace=target_namespace, name=pvc_name
+                )
+                pvc_phase = str((pvc_obj.get("status") or {}).get("phase") or "")
+                if pvc_phase != "Bound":
+                    raise PvcInspectionError(
+                        f"PVC '{pvc_name}' in '{target_namespace}' has phase "
+                        f"'{pvc_phase or 'Unknown'}' (expected Bound)."
+                    )
             snap = active_inspector(recovery_client, target_namespace, pvc_name, exclusions, 120)
             total_duration += snap.scan_duration_seconds
         except PvcInspectionError as exc:
             inspection_errors.append(f"{pvc_name}: {exc}")
+            continue
+        except K8sQueryError as exc:
+            inspection_errors.append(f"{pvc_name}: PVC not accessible ({exc})")
             continue
 
         if not snap.read_only_verified or not snap.security_context_verified:
