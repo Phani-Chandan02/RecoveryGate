@@ -90,3 +90,17 @@ async def create_user(
     await db.commit()
     await db.refresh(user)
     return UserResponse.model_validate(user)
+
+
+@router.get(
+    "/users",
+    response_model=list[UserResponse],
+    summary="List registered platform users (admin only)",
+)
+async def list_users(
+    db: DbSession,
+    _admin: AdminUser,
+) -> list[UserResponse]:
+    res = await db.execute(select(User).order_by(User.created_at))
+    users = res.scalars().all()
+    return [UserResponse.model_validate(u) for u in users]

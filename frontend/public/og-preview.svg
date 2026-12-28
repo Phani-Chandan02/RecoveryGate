@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" width="1200" height="630">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#050811"/>
+      <stop offset="55%" stop-color="#0B1528"/>
+      <stop offset="100%" stop-color="#071B24"/>
+    </linearGradient>
+    <radialGradient id="glow1" cx="25%" cy="25%" r="55%">
+      <stop offset="0%" stop-color="#14B8A6" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#14B8A6" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glow2" cx="80%" cy="75%" r="50%">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#38BDF8" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="1200" height="630" fill="url(#bg)"/>
+  <rect width="1200" height="630" fill="url(#glow1)"/>
+  <rect width="1200" height="630" fill="url(#glow2)"/>
+  <rect x="76" y="72" width="1048" height="486" rx="28" fill="#0F172A" fill-opacity="0.65" stroke="#94A3B8" stroke-opacity="0.22" stroke-width="1.5"/>
+  <rect x="128" y="132" width="64" height="64" rx="16" fill="#0D9488" fill-opacity="0.2" stroke="#2DD4BF" stroke-opacity="0.6"/>
+  <path d="M160 144l20 8v15c0 12-8.5 22.8-20 26-11.5-3.2-20-14-20-26v-15l20-8z" fill="none" stroke="#5EEAD4" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M151 164l6 6 13-13" fill="none" stroke="#5EEAD4" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="216" y="160" fill="#E2E8F0" font-family="system-ui, -apple-system, sans-serif" font-size="40" font-weight="700">RecoveryGate</text>
+  <text x="216" y="196" fill="#5EEAD4" font-family="system-ui, -apple-system, sans-serif" font-size="20" font-weight="500">Dependency-Aware Cyber Recovery Readiness, Planning &amp; Assurance</text>
+  <rect x="128" y="256" width="290" height="196" rx="18" fill="#1E293B" fill-opacity="0.55" stroke="#38BDF8" stroke-opacity="0.25"/>
+  <text x="152" y="298" fill="#94A3B8" font-family="system-ui, sans-serif" font-size="14" font-weight="600">CRYPTOGRAPHIC CONTRACTS</text>
+  <text x="152" y="338" fill="#F8FAFC" font-family="system-ui, sans-serif" font-size="22" font-weight="700">Ed25519 Attested</text>
+  <text x="152" y="372" fill="#CBD5E1" font-family="system-ui, sans-serif" font-size="16">Versioned SLA &amp; Anti-Replay</text>
+  <text x="152" y="424" fill="#5EEAD4" font-family="monospace" font-size="15">ACCEPT / REJECT / REVIEW</text>
+  <rect x="454" y="256" width="290" height="196" rx="18" fill="#1E293B" fill-opacity="0.55" stroke="#2DD4BF" stroke-opacity="0.25"/>
+  <text x="478" y="298" fill="#94A3B8" font-family="system-ui, sans-serif" font-size="14" font-weight="600">CLEANROOM FORENSICS</text>
+  <text x="478" y="338" fill="#F8FAFC" font-family="system-ui, sans-serif" font-size="22" font-weight="700">Merkle + HMAC + CNI</text>
+  <text x="478" y="372" fill="#CBD5E1" font-family="system-ui, sans-serif" font-size="16">PVC Read-Only &amp; Live Probes</text>
+  <text x="478" y="424" fill="#38BDF8" font-family="monospace" font-size="15">ZERO PLAINTEXT LEAKAGE</text>
+  <rect x="780" y="256" width="290" height="196" rx="18" fill="#1E293B" fill-opacity="0.55" stroke="#A78BFA" stroke-opacity="0.25"/>
+  <text x="804" y="298" fill="#94A3B8" font-family="system-ui, sans-serif" font-size="14" font-weight="600">INCIDENT INTELLIGENCE</text>
+  <text x="804" y="338" fill="#F8FAFC" font-family="system-ui, sans-serif" font-size="22" font-weight="700">Dual-Layer Graph</text>
+  <text x="804" y="372" fill="#CBD5E1" font-family="system-ui, sans-serif" font-size="16">Quarantine-First Recovery</text>
+  <text x="804" y="424" fill="#C4B5FD" font-family="monospace" font-size="15">SIGNED EVIDENCE REPORTS</text>
+</svg>

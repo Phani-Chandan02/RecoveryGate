@@ -19,7 +19,10 @@ class Settings(BaseSettings):
     API_ENV: str = "development"
     SECRET_KEY: str = "CHANGE_ME"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
-    ALLOWED_ORIGINS: str | list[str] = ["http://localhost:5173"]
+    ALLOWED_ORIGINS: str | list[str] = [
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+    ]
 
     @property
     def allowed_origins_list(self) -> list[str]:

@@ -3,12 +3,14 @@ from fastapi import APIRouter
 
 from app.api.v1.endpoints import (
     applications,
+    audit_logs,
     auth,
     contracts,
     drills,
     health,
     incidents,
     network_containment,
+    overview,
     pvc_baselines,
     recovery_points,
     reports,
@@ -18,6 +20,8 @@ from app.api.v1.endpoints import (
 api_router = APIRouter()
 
 api_router.include_router(health.router, prefix="/health", tags=["Health"])
+api_router.include_router(overview.router, prefix="/overview", tags=["Overview"])
+api_router.include_router(audit_logs.router, prefix="/audit-logs", tags=["Audit Logs"])
 api_router.include_router(auth.router, prefix="/auth", tags=["Authentication"])
 api_router.include_router(applications.router, prefix="/applications", tags=["Applications"])
 api_router.include_router(contracts.router, prefix="/contracts", tags=["Recovery Contracts"])
