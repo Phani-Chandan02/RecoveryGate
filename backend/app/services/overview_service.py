@@ -90,10 +90,11 @@ async def get_overview_summary(db: AsyncSession) -> OverviewSummaryResponse:
             latest_drill_by_app[drill.application_id] = drill
         dec = drill.decision or "PENDING"
         decision_counts[dec] = decision_counts.get(dec, 0) + 1
-        if latest_accept_rto is None and drill.actual_rto_seconds is not None:
-            latest_accept_rto = drill.actual_rto_seconds
-        if latest_accept_rpo is None and drill.actual_rpo_seconds is not None:
-            latest_accept_rpo = drill.actual_rpo_seconds
+        if drill.decision == "ACCEPT":
+            if latest_accept_rto is None and drill.actual_rto_seconds is not None:
+                latest_accept_rto = drill.actual_rto_seconds
+            if latest_accept_rpo is None and drill.actual_rpo_seconds is not None:
+                latest_accept_rpo = drill.actual_rpo_seconds
 
     app_readiness: list[OverviewApplicationSummary] = []
     for app in apps:

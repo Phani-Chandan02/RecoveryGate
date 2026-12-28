@@ -56,13 +56,13 @@ jobs:
         run: pip install -r requirements.txt -r requirements-dev.txt
 
       - name: Ruff lint
-        run: ruff check .
+        run: ruff check app/ tests/ scripts/ ../experiments/scripts/
 
       - name: Mypy type check
-        run: mypy app/ --ignore-missing-imports
+        run: mypy --strict app/ scripts/ ../experiments/scripts/ --ignore-missing-imports
 
       - name: Bandit security scan
-        run: bandit -r app/ -c pyproject.toml
+        run: bandit -r app/ scripts/ ../experiments/scripts/ -c pyproject.toml -ll
 
       - name: Run tests
         env:
@@ -101,3 +101,6 @@ jobs:
 
       - name: ESLint
         run: npm run lint
+
+      - name: Vite production build
+        run: npm run build

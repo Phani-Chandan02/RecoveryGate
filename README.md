@@ -81,6 +81,8 @@ alembic upgrade head
 
 ```bash
 uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+# Note: if port 8000 is already occupied locally (e.g., Splunk/other agent), use --port 8001
+# and run frontend dev with: VITE_API_PROXY_TARGET=http://127.0.0.1:8001 npm run dev
 ```
 
 ### 6. Start the recovery worker
@@ -238,6 +240,7 @@ It **is** a contract-driven recovery readiness, planning and assurance layer tha
 | Frontend operational pages | ✅ Built *(Liquid Glass UI + Live API Integration)* *(10 React/TS pages wired to live FastAPI endpoints with Zod validation, JWT RBAC login, `ReactFlow` dependency & dual-layer blast-radius graphs, `Recharts` telemetry, YAML Contract Studio, Security/Forensics workspace, and Ed25519 report verifier; `tsc`, `eslint --max-warnings 0`, and `vite build` passing; live Chrome DevTools visual audit pending browser remote debugging)* |
 | Adversarial extensions (Part X) | ✅ Done *(Backend + Live Calico Cluster Verified)* *(Add-On 1 PVC Merkle forensics, Add-On 2 Ed25519 contract attestation, Add-On 3 `Calico v3.29.1` persistent recovery cluster + positive-controlled Probes A–D verified live, Add-On 4 keyed-HMAC Secret lineage & X.509/plaintext checks, and Add-On 5 dual-layer blast radius, tainting & quarantine-first planner verified across `64/64` backend tests)* |
 | Experiments (18 scenarios) | ✅ Done *(90 full cluster runs across `S01`–`S18` + 40 Part X ablation runs = 130 runs recorded; RecoveryGate achieved `100.0%` unsafe detection and `0.0%` FAR / `0.0%` FRR vs. Baseline A `100.0%` FAR and Baseline B `94.12%` FAR; `S01` clean RTO `111.65s` mean / `117.01s` p95; ablating any Part X add-on yields `100.0%` false acceptance on its adversarial attack; see [Evaluation Report](experiments/reports/experimental-evaluation-report.md))* |
+| Final security & quality audit | ✅ Core Audited *(Hardened auth/PyJWT, 0 High/Critical Python CVEs, HTTP security headers, Alembic schema check clean, 68/68 backend tests + frontend build clean; live Chrome DevTools walkthrough pending user enabling remote debugging; see [Final Audit Report](experiments/reports/final-audit-report.md))* |
 
 ---
 

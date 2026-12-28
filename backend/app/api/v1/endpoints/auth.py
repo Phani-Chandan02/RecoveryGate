@@ -31,6 +31,15 @@ async def login(
         or not user.is_active
         or not verify_password(payload.password, user.password_hash)
     ):
+        await record_audit_log(
+            db,
+            user_id=user.id if user is not None else None,
+            action="auth.login_failed",
+            resource_type="user",
+            resource_id=str(user.id) if user is not None else None,
+            context={"reason": "inactive_or_invalid_credentials"},
+        )
+        await db.commit()
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid email or password",

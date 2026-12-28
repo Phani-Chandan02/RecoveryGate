@@ -189,8 +189,33 @@ async def test_overview_audit_logs_and_admin_user_listing() -> None:
                 assert body["drills_by_decision"]["REJECT"] == 1
                 assert body["critical_or_failed_findings"] == 1
                 assert body["open_incidents"] == 1
-                assert body["latest_verified_rto_seconds"] == 99
+                # Failed/REJECT drills must not be reported as Verified RTO/RPO
+                assert body["latest_verified_rto_seconds"] is None
                 assert body["application_readiness"][0]["latest_drill_decision"] == "REJECT"
+
+                # Record a subsequent verified ACCEPT drill and confirm verified RTO updates
+                accept_drill = RecoveryDrill(
+                    application_id=app_obj.id,
+                    contract_version_id=cv.id,
+                    recovery_point_id=rp.id,
+                    idempotency_key=f"idem-{uuid.uuid4().hex[:8]}",
+                    target_namespace="recovery-drill-accept",
+                    status="completed",
+                    decision="ACCEPT",
+                    actual_rto_seconds=88,
+                    actual_rpo_seconds=60,
+                    completed_at=datetime.now(UTC),
+                )
+                db.add(accept_drill)
+                await db.commit()
+
+                accepted_ov = await client.get(
+                    "/api/v1/overview",
+                    headers={"Authorization": f"Bearer {viewer_tok}"},
+                )
+                assert accepted_ov.status_code == 200
+                assert accepted_ov.json()["latest_verified_rto_seconds"] == 88
+                assert accepted_ov.json()["latest_verified_rpo_seconds"] == 60
 
                 audit_resp = await client.get(
                     "/api/v1/audit-logs?action=auth.",

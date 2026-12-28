@@ -13,8 +13,8 @@ kind create cluster --config infrastructure/kubernetes/source-cluster/kind-confi
 echo "Source cluster ready."
 
 echo ""
-echo "--- Creating recovery cluster ---"
-kind create cluster --config infrastructure/kubernetes/recovery-cluster/kind-config.yaml
+echo "--- Creating recovery cluster (Calico-ready, default CNI disabled) ---"
+kind create cluster --config infrastructure/kubernetes/recovery-cluster/kind-config-calico.yaml
 echo "Recovery cluster ready."
 
 echo ""

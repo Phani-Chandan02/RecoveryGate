@@ -19,6 +19,7 @@ class Application(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     """Protected application registered in RecoveryGate."""
 
     __tablename__ = "applications"
+    __table_args__ = (UniqueConstraint("name", name="applications_name_key"),)
 
     name: Mapped[str] = mapped_column(String(128), unique=True, nullable=False, index=True)
     criticality: Mapped[str] = mapped_column(String(32), nullable=False)

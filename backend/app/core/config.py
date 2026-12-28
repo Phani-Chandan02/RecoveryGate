@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 
-from pydantic import field_validator
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -17,6 +17,7 @@ class Settings(BaseSettings):
 
     # API
     API_ENV: str = "development"
+    SQL_ECHO: bool = False
     SECRET_KEY: str = "CHANGE_ME"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
     ALLOWED_ORIGINS: str | list[str] = [
@@ -105,6 +106,23 @@ class Settings(BaseSettings):
                 return [str(origin).strip() for origin in loaded]
             return [origin.strip() for origin in stripped.split(",") if origin.strip()]
         return v
+
+    @model_validator(mode="after")
+    def validate_production_secret_key(self) -> Settings:
+        if self.API_ENV.lower() == "production":
+            placeholders = {
+                "",
+                "CHANGE_ME",
+                "changeme",
+                "change_me_in_production",
+                "change_me_to_a_long_random_string",
+                "secret",
+            }
+            if self.SECRET_KEY in placeholders or len(self.SECRET_KEY) < 32:
+                raise ValueError(
+                    "SECRET_KEY must be a unique >=32-character secret when API_ENV=production."
+                )
+        return self
 
 
 settings = Settings()
