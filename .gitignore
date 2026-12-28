@@ -78,4 +78,5 @@ velero-data/
 
 # --- kind cluster configs with tokens ---
 kind-*.yaml
+!infrastructure/kubernetes/recovery-cluster/kind-config.yaml
 !infrastructure/kubernetes/recovery-cluster/kind-config-calico.yaml

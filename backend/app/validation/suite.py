@@ -28,9 +28,10 @@ from app.security.pvc_forensics import PvcInspectorFn, validate_pvc_forensics
 from app.security.secret_lineage import KmsVerifierFn, validate_secret_lineage
 from app.security.trivy_scanner import TrivyRunner, scan_images_with_trivy
 from app.validation.base import K8sClusterClient, K8sQueryError, ValidatorFinding
-from app.validation.database_validator import validate_postgresql_integrity
+from app.validation.database_validator import validate_database_integrity
 from app.validation.gitea_validator import GitRunner, validate_gitea_and_functional_workflows
 from app.validation.infrastructure_validator import validate_infrastructure_and_config
+from app.validation.wordpress_validator import validate_wordpress_and_functional_workflows
 
 
 @dataclass(frozen=True)
@@ -177,21 +178,38 @@ def run_drill_validation_suite(
         )
     )
     findings.extend(
-        validate_postgresql_integrity(
+        validate_database_integrity(
             recovery_client,
             target_namespace=target_namespace,
             contract=contract_doc,
         )
     )
-    findings.extend(
-        validate_gitea_and_functional_workflows(
-            recovery_client,
-            target_namespace=target_namespace,
-            contract=contract_doc,
-            base_url_override=gitea_base_url_override,
-            git_runner=git_runner,
-        )
+    comp_hints = " ".join(
+        f"{c.name} {c.image_reference or ''}".lower() for c in contract_doc.components
     )
+    uses_git_checks = contract_doc.data_integrity.repository_integrity or any(
+        fc.type in ("repository_validation", "git_operation")
+        for fc in contract_doc.functional_checks
+    )
+    if ("wordpress" in comp_hints or "mariadb" in comp_hints) and not uses_git_checks:
+        findings.extend(
+            validate_wordpress_and_functional_workflows(
+                recovery_client,
+                target_namespace=target_namespace,
+                contract=contract_doc,
+                base_url_override=gitea_base_url_override,
+            )
+        )
+    else:
+        findings.extend(
+            validate_gitea_and_functional_workflows(
+                recovery_client,
+                target_namespace=target_namespace,
+                contract=contract_doc,
+                base_url_override=gitea_base_url_override,
+                git_runner=git_runner,
+            )
+        )
 
     findings.append(
         validate_approved_images(

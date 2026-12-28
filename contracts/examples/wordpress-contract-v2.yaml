@@ -1,0 +1,146 @@
+# WordPress Recovery Contract — v2.0 (with Adversarial Extensions)
+contract_version: "2.0"
+
+application:
+  name: "wordpress-platform"
+  description: "WordPress CMS with MariaDB backend and adversarial assurance"
+  criticality: "medium"
+
+recovery_objectives:
+  rto_seconds: 1200
+  rpo_seconds: 600
+
+components:
+  - name: "mariadb"
+    type: "database"
+    criticality: "critical"
+    namespace: "wordpress"
+    image_reference: "mariadb:10.11"
+
+  - name: "wordpress"
+    type: "application"
+    criticality: "high"
+    namespace: "wordpress"
+    image_reference: "wordpress:6.5-apache"
+    depends_on:
+      - "mariadb"
+
+storage:
+  required:
+    - name: "wordpress-data"
+      namespace: "wordpress"
+      required: true
+    - name: "mariadb-data"
+      namespace: "wordpress"
+      required: true
+
+functional_checks:
+  - id: "homepage"
+    type: "http_workflow"
+    endpoint: "/"
+    description: "WordPress homepage accessible without DB errors"
+    required: true
+
+  - id: "admin_login"
+    type: "http_workflow"
+    endpoint: "/wp-login.php"
+    description: "WordPress admin authentication succeeds"
+    required: true
+
+  - id: "page_retrieval"
+    type: "http_workflow"
+    endpoint: "/wp-json/wp/v2/posts"
+    description: "Known WordPress posts REST payload and content accessible"
+    required: true
+    parameters:
+      expected_min_posts: 1
+
+  - id: "media_upload"
+    type: "file_operation"
+    endpoint: "/wp-json/wp/v2/media"
+    description: "Uploaded media artifact index and file retrieval"
+    required: true
+
+data_integrity:
+  database_checks: true
+  repository_integrity: false
+  expected_min_posts: 1
+
+security:
+  approved_image_required: true
+  enforce_non_root: false   # Official wordpress:6.5-apache master httpd binds port 80 before dropping workers to www-data
+  require_network_policy: true
+  trivy_scan: true
+  cosign_verify: false
+  max_allowed_critical_cves: 25
+
+evidence:
+  capture_restore_duration: true
+  capture_recovery_point: true
+  generate_signed_report: true
+
+pvc_forensics:
+  enabled: true
+  baseline:
+    required: true
+    policy_id: "wordpress-data-v1"
+    signed_manifest_required: true
+  artifact_rules:
+    forbid_unapproved_executables: true
+    verify_git_hooks_integrity: false
+    forbid_php_in_uploads: true
+    forbid_shell_scripts_in_uploads: true
+    excluded_paths:
+      - "wp-content/cache/"
+      - "wp-content/upgrade/"
+
+contract_attestation:
+  signature_required: true
+  algorithm: "Ed25519"
+  approved_key_ids:
+    - "recoverygate-contract-v1"
+  anti_replay:
+    required: true
+    nonce_ttl_seconds: 600
+    bind_restore_uid: true
+    bind_namespace_uid: true
+
+network_containment:
+  enabled: true
+  enforcement:
+    required: true
+    allowed_cni:
+      - "calico"
+      - "cilium"
+  isolation:
+    block_source_namespace_access: true
+    enforce_egress_restrictions: true
+    restrict_dns: true
+    restrict_kubernetes_api_access: true
+  positive_controls_required: true
+
+secret_lineage:
+  enabled: true
+  required_references:
+    - namespace: "wordpress"
+      name: "wordpress-db-secret"
+      required: true
+  fingerprint:
+    algorithm: "HMAC-SHA256"
+    key_id: "recoverygate-fingerprint-key-v1"
+    source_comparison_required: true
+    recovery_comparison_required: true
+  tls:
+    verify_expiration: false
+    verify_certificate_chain: false
+    require_matching_private_key: false
+  configuration:
+    detect_plaintext_credentials: true
+    require_secret_references: true
+
+blast_radius:
+  enabled: true
+  inspect_service_accounts: true
+  inspect_secret_mounts: true
+  inspect_shared_volumes: true
+  inspect_network_relationships: true

@@ -2,15 +2,39 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess  # noqa: S404  # nosec B404
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 from app.core.config import settings
+from app.recovery.velero_provider import resolve_binary
 from app.validation.base import ValidatorFinding
 
 TrivyRunner = Callable[[list[str], int], subprocess.CompletedProcess[str]]
+
+
+def _resolve_trivy_binary(binary: str) -> str | None:
+    found = shutil.which(binary)
+    if found:
+        return found
+    if Path(binary).name.lower() in {"trivy", "trivy.exe"}:
+        local_appdata = Path(os.environ.get("LOCALAPPDATA", ""))
+        fallbacks = [
+            local_appdata
+            / "Microsoft"
+            / "WinGet"
+            / "Packages"
+            / "AquaSecurity.Trivy_Microsoft.Winget.Source_8wekyb3d8bbwe"
+            / "trivy.exe",
+            local_appdata / "Programs" / "trivy" / "trivy.exe",
+        ]
+        resolved = resolve_binary(binary, fallbacks)
+        if Path(resolved).is_file():
+            return resolved
+    return None
 
 
 def default_trivy_runner(cmd: list[str], timeout_seconds: int) -> subprocess.CompletedProcess[str]:
@@ -59,7 +83,7 @@ def scan_images_with_trivy(
         )
 
     binary = trivy_binary or settings.TRIVY_BINARY
-    resolved_bin = shutil.which(binary) if runner is None else binary
+    resolved_bin = _resolve_trivy_binary(binary) if runner is None else binary
     if resolved_bin is None:
         return ValidatorFinding(
             category="security",

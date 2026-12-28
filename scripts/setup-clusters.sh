@@ -23,6 +23,10 @@ kind get kubeconfig --name recoverygate-source > infrastructure/kubernetes/sourc
 kind get kubeconfig --name recoverygate-recovery > infrastructure/recovery-environment/kubeconfig.yaml
 
 echo ""
+echo "--- Installing Calico CNI on recovery cluster ---"
+bash infrastructure/kubernetes/recovery-cluster/install-calico.sh infrastructure/recovery-environment/kubeconfig.yaml
+
+echo ""
 echo "--- Configuring local PV StorageClass for Velero FS backup ---"
 kubectl --kubeconfig infrastructure/kubernetes/source-cluster/kubeconfig.yaml annotate sc standard defaultVolumeType=local --overwrite
 kubectl --kubeconfig infrastructure/recovery-environment/kubeconfig.yaml annotate sc standard defaultVolumeType=local --overwrite

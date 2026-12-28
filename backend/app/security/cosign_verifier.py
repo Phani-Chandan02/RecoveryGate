@@ -1,6 +1,7 @@
 """Cosign container image signature verification validator."""
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess  # noqa: S404  # nosec B404
 from collections.abc import Callable
@@ -8,10 +9,34 @@ from pathlib import Path
 from typing import Any
 
 from app.core.config import settings
-from app.recovery.velero_provider import resolve_repo_path
+from app.recovery.velero_provider import resolve_binary, resolve_repo_path
 from app.validation.base import ValidatorFinding
 
 CosignRunner = Callable[[list[str], int], subprocess.CompletedProcess[str]]
+
+
+def _resolve_cosign_binary(binary: str) -> str | None:
+    found = shutil.which(binary)
+    if found:
+        return found
+    if Path(binary).name.lower() in {"cosign", "cosign.exe", "cosign-windows-amd64"}:
+        local_appdata = Path(os.environ.get("LOCALAPPDATA", ""))
+        pkg_dir = (
+            local_appdata
+            / "Microsoft"
+            / "WinGet"
+            / "Packages"
+            / "Sigstore.Cosign_Microsoft.Winget.Source_8wekyb3d8bbwe"
+        )
+        fallbacks = [
+            pkg_dir / "cosign.exe",
+            pkg_dir / "cosign-windows-amd64.exe",
+            local_appdata / "Programs" / "cosign" / "cosign.exe",
+        ]
+        resolved = resolve_binary(binary, fallbacks)
+        if Path(resolved).is_file():
+            return resolved
+    return None
 
 
 def default_cosign_runner(cmd: list[str], timeout_seconds: int) -> subprocess.CompletedProcess[str]:
@@ -62,7 +87,7 @@ def verify_images_with_cosign(
         )
 
     binary = cosign_binary or settings.COSIGN_BINARY
-    resolved_bin = shutil.which(binary) if runner is None else binary
+    resolved_bin = _resolve_cosign_binary(binary) if runner is None else binary
     if resolved_bin is None:
         return ValidatorFinding(
             category="security",

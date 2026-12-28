@@ -17,6 +17,7 @@ def test_example_contracts_validate_cleanly() -> None:
         "gitea-contract-v1.yaml",
         "gitea-contract-v2.yaml",
         "wordpress-contract-v1.yaml",
+        "wordpress-contract-v2.yaml",
     ):
         raw = (REPO_ROOT / "contracts" / "examples" / filename).read_text(encoding="utf-8")
         result = load_and_validate_contract(raw)
